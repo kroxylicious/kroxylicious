@@ -323,7 +323,11 @@ class DerivedResourcesTest {
                                                     List<Route> routes)
             throws IOException {
         Context<KafkaProxy> context = mock(Context.class);
-        doReturn(mock(KubernetesClient.class)).when(context).getClient();
+        KubernetesClient client = mock(KubernetesClient.class);
+        boolean hasOpenShiftRouteIngress = ingresses.stream()
+                .anyMatch(ingress -> ingress.getSpec() != null && ingress.getSpec().getOpenShiftRoute() != null);
+        doReturn(hasOpenShiftRouteIngress).when(client).supports(Route.class);
+        doReturn(client).when(context).getClient();
 
         var resourceContext = new DefaultManagedWorkflowAndDependentResourceContext(null, null, context);
         resourceContext.put(Crc32ChecksumGenerator.CHECKSUM_CONTEXT_KEY, new FixedChecksumGenerator(123654L));

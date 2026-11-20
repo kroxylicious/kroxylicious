@@ -29,7 +29,6 @@ import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyIngressRule;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyIngressRuleBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPort;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPortBuilder;
-import io.fabric8.openshift.api.model.Route;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.processing.dependent.BulkDependentResource;
 import io.javaoperatorsdk.operator.processing.dependent.kubernetes.BooleanWithUndefined;
@@ -58,6 +57,7 @@ import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyConstants;
 import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyFactory;
 import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyInputHash;
 import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyNaming;
+import io.kroxylicious.kubernetes.operator.networkpolicy.OpenShiftRouteIngressPolicyTarget;
 import io.kroxylicious.kubernetes.operator.networkpolicy.PolicyTarget;
 import io.kroxylicious.kubernetes.operator.networkpolicy.PolicyTargets;
 import io.kroxylicious.kubernetes.operator.resolver.ClusterResolutionResult;
@@ -167,9 +167,10 @@ public class NetworkPolicyDependentResource
 
         String inputHash = NetworkPolicyInputHash.compute(primary, policy, kpnpAbsent, proxyClusters, targets);
 
+        boolean openShiftRoutesSupported = supportsOpenShiftRoutes(context);
         List<PlannedNetworkPolicy> result = new ArrayList<>();
         addProxyPolicies(primary, policy, kpnpAbsent, context, inputHash, result);
-        addIngressPolicies(primary, policy, kpnpAbsent, inputHash, ingressModelsByName, result);
+        addIngressPolicies(primary, policy, kpnpAbsent, inputHash, ingressModelsByName, openShiftRoutesSupported, result);
         addServicePolicies(primary, policy, kpnpAbsent, inputHash, servicesByName, reachableServiceNames, result);
         addFilterPolicies(primary, policy, kpnpAbsent, inputHash, filtersByName, reachableFilterNames, result);
         return result;
@@ -213,6 +214,7 @@ public class NetworkPolicyDependentResource
                                            KpnpAbsencePolicy kpnpAbsent,
                                            String inputHash,
                                            Map<String, List<ClusterIngressNetworkingModel>> ingressModelsByName,
+                                           boolean openShiftRoutesSupported,
                                            List<PlannedNetworkPolicy> result) {
         ingressModelsByName.values().stream()
                 .sorted(Comparator.comparing(models -> ResourcesUtil.name(models.getFirst().ingress())))
@@ -227,7 +229,7 @@ public class NetworkPolicyDependentResource
 
                     Optional<KafkaProxyIngresses> entry = policy.flatMap(p -> PolicyTargets.findEntry(p, ingress));
                     if (entry.isPresent()) {
-                        Optional<PolicyTarget<KafkaProxyIngress>> target = declaredIngressTarget(policy.get(), ingress);
+                        Optional<PolicyTarget<KafkaProxyIngress>> target = declaredIngressTarget(policy.get(), ingress, openShiftRoutesSupported);
                         if (target.isPresent() && target.get() instanceof IngressPolicyTarget ingressTarget) {
                             // Generation and validation share one decision: a valid entry is the
                             // only source of declared rules. An empty rule list denies ingress.
@@ -321,8 +323,11 @@ public class NetworkPolicyDependentResource
                 });
     }
 
-    private static Optional<PolicyTarget<KafkaProxyIngress>> declaredIngressTarget(KafkaProxyNetworkPolicy policy, KafkaProxyIngress ingress) {
-        PolicyTarget<KafkaProxyIngress> target = PolicyTargets.targetForIngress(ingress, proxyRefName(policy), "spec.kafkaProxyIngresses");
+    private static Optional<PolicyTarget<KafkaProxyIngress>> declaredIngressTarget(KafkaProxyNetworkPolicy policy,
+                                                                                   KafkaProxyIngress ingress,
+                                                                                   boolean openShiftRoutesSupported) {
+        PolicyTarget<KafkaProxyIngress> target = PolicyTargets.targetForIngress(ingress, proxyRefName(policy), "spec.kafkaProxyIngresses",
+                openShiftRoutesSupported);
         if (target.validateRefsResolved(policy).isEmpty() && target.validateAccepted(policy).isEmpty()) {
             return Optional.of(target);
         }
@@ -456,7 +461,7 @@ public class NetworkPolicyDependentResource
 
     private static boolean supportsOpenShiftRoutes(Context<KafkaProxy> context) {
         try {
-            return context.getClient() != null && context.getClient().supports(Route.class);
+            return OpenShiftRouteIngressPolicyTarget.isSupported(context.getClient());
         }
         catch (RuntimeException e) {
             LOGGER.atDebug()

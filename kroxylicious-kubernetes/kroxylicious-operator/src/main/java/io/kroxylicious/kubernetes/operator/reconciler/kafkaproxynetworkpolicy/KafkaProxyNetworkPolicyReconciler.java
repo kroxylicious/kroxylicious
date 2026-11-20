@@ -59,6 +59,7 @@ import io.kroxylicious.kubernetes.operator.eventsource.Ref;
 import io.kroxylicious.kubernetes.operator.informer.SharedInformerManager;
 import io.kroxylicious.kubernetes.operator.networkpolicy.EffectiveKafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.operator.networkpolicy.ErrorPolicyTarget;
+import io.kroxylicious.kubernetes.operator.networkpolicy.OpenShiftRouteIngressPolicyTarget;
 import io.kroxylicious.kubernetes.operator.networkpolicy.PolicyTarget;
 import io.kroxylicious.kubernetes.operator.networkpolicy.PolicyTargets;
 
@@ -225,11 +226,12 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
                 .map(FilterRef::getName)
                 .collect(Collectors.toSet());
 
+        boolean openShiftRoutesSupported = openShiftRoutesSupported(context);
         List<EntryResult<KafkaProxyIngress>> ingressResults = resolveEntries(
                 context, KafkaProxyIngress.class, INGRESS_EVENT_SOURCE_NAME,
                 new EntryList<>(ingressEntries(kafkaProxyNetworkPolicy), KafkaProxyIngresses::getIngressRef,
                         "kafkaProxyIngresses", "ingressRef", KAFKA_PROXY_INGRESS_KIND),
-                (ingress, path) -> PolicyTargets.targetForIngress(ingress, proxyName, path));
+                (ingress, path) -> PolicyTargets.targetForIngress(ingress, proxyName, path, openShiftRoutesSupported));
         List<EntryResult<KafkaService>> serviceResults = resolveEntries(
                 context, KafkaService.class, SERVICE_EVENT_SOURCE_NAME,
                 new EntryList<>(serviceEntries(kafkaProxyNetworkPolicy), KafkaServices::getServiceRef,
@@ -602,6 +604,18 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
         return Optional.ofNullable(kafkaProxyNetworkPolicy.getSpec())
                 .map(spec -> spec.getKafkaProtocolFilters())
                 .orElse(List.of());
+    }
+
+    private static boolean openShiftRoutesSupported(Context<?> context) {
+        try {
+            return OpenShiftRouteIngressPolicyTarget.isSupported(context.getClient());
+        }
+        catch (RuntimeException e) {
+            LOGGER.atDebug()
+                    .setCause(e)
+                    .log("Could not determine whether OpenShift Routes are supported, assuming not");
+            return false;
+        }
     }
 
     private static Optional<LocalRef<KafkaProxy>> proxyRef(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy) {

@@ -468,6 +468,84 @@ class NetworkPolicyDependentResourceTest {
     }
 
     @Test
+    void shouldGenerateDeclaredOpenShiftRoutePolicyFromTheRouterNamespace() {
+        // Given
+        when(client.supports(Route.class)).thenReturn(true);
+        KafkaProxyIngress ingress = openShiftRouteIngress("my-ingress", true);
+        ClusterResolutionResult cluster = resolvedCluster(virtualKafkaCluster("cluster-a"), kafkaService("my-service"), List.of());
+        KafkaProxyNetworkPolicy policy = policyWithIngressEntry(ingress, List.of(new NetworkPolicyPeerBuilder()
+                .withNewIpBlock().withCidr("203.0.113.0/24").endIpBlock()
+                .build()));
+        initContext(KpnpAbsencePolicy.NO_NP, policy, modelWith(List.of(cluster), List.of(ingressModel(ingress, 9291))));
+
+        // When
+        Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
+
+        // Then - the pod-level policy admits only the Router, not the declared client CIDRs
+        NetworkPolicy generated = desired.get("kafkaproxyingress-ingress.my-ingress");
+        assertThat(generated).isNotNull();
+        assertThat(generated.getMetadata().getLabels())
+                .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, "user-specified");
+        assertThat(generated.getMetadata().getOwnerReferences()).singleElement().satisfies(owner -> {
+            assertThat(owner.getKind()).isEqualTo("KafkaProxyIngress");
+            assertThat(owner.getName()).isEqualTo("my-ingress");
+        });
+        assertThat(generated.getSpec().getIngress()).singleElement().satisfies(rule -> {
+            assertThat(rule.getFrom()).singleElement().satisfies(peer -> {
+                assertThat(peer.getNamespaceSelector().getMatchLabels())
+                        .containsEntry("network.openshift.io/policy-group", "ingress");
+                assertThat(peer.getIpBlock()).isNull();
+            });
+            assertThat(rule.getPorts()).singleElement().satisfies(port -> {
+                assertThat(port.getProtocol()).isEqualTo("TCP");
+                assertThat(port.getPort().getIntVal()).isEqualTo(9291);
+            });
+        });
+    }
+
+    @Test
+    void shouldDenyIngressForAnEmptyOpenShiftRouteEntry() {
+        // Given
+        when(client.supports(Route.class)).thenReturn(true);
+        KafkaProxyIngress ingress = openShiftRouteIngress("my-ingress", true);
+        ClusterResolutionResult cluster = resolvedCluster(virtualKafkaCluster("cluster-a"), kafkaService("my-service"), List.of());
+        KafkaProxyNetworkPolicy policy = policyWithIngressEntry(ingress, List.of());
+        initContext(KpnpAbsencePolicy.NO_NP, policy, modelWith(List.of(cluster), List.of(ingressModel(ingress, 9291))));
+
+        // When
+        Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
+
+        // Then - deny is expressed as no rules, not as an allow-all rule
+        NetworkPolicy generated = desired.get("kafkaproxyingress-ingress.my-ingress");
+        assertThat(generated).isNotNull();
+        assertThat(generated.getMetadata().getLabels())
+                .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, "user-specified");
+        assertThat(generated.getSpec().getIngress()).isEmpty();
+    }
+
+    @Test
+    void shouldFallBackForAnOpenShiftRouteEntryWhenTheRouteApiIsNotSupported() {
+        // Given
+        when(client.supports(Route.class)).thenReturn(false);
+        KafkaProxyIngress ingress = openShiftRouteIngress("my-ingress", true);
+        ClusterResolutionResult cluster = resolvedCluster(virtualKafkaCluster("cluster-a"), kafkaService("my-service"), List.of());
+        KafkaProxyNetworkPolicy policy = policyWithIngressEntry(ingress, List.of(new NetworkPolicyPeerBuilder()
+                .withNewIpBlock().withCidr("203.0.113.0/24").endIpBlock()
+                .build()));
+        initContext(KpnpAbsencePolicy.NO_NP, policy, modelWith(List.of(cluster), List.of(ingressModel(ingress, 9291))));
+
+        // When
+        Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
+
+        // Then - the invalid entry does not generate its rules; the declared default applies
+        NetworkPolicy generated = desired.get("kafkaproxyingress-ingress.my-ingress");
+        assertThat(generated).isNotNull();
+        assertThat(generated.getSpec().getIngress()).isEmpty();
+        assertThat(generated.getMetadata().getLabels())
+                .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, "default-deny-all");
+    }
+
+    @Test
     void shouldUseFallbackForTargetsWithAnInvalidDeclaredEntry() {
         // Given
         KafkaProxyIngress ingress = clusterIpIngress("my-ingress", false);
@@ -758,6 +836,27 @@ class NetworkPolicyDependentResourceTest {
                 .withNewSpec()
                 .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
                 .withNewClusterIP().endClusterIP()
+                .endSpec();
+        List<Condition> conditions = new ArrayList<>();
+        if (resolvedRefs) {
+            conditions.add(new ConditionBuilder()
+                    .withType(Condition.Type.ResolvedRefs)
+                    .withStatus(Condition.Status.TRUE)
+                    .withLastTransitionTime(java.time.Instant.parse("2026-01-01T00:00:00Z"))
+                    .withObservedGeneration(1L)
+                    .withReason("Test")
+                    .withMessage("")
+                    .build());
+        }
+        return builder.withNewStatus().withConditions(conditions).endStatus().build();
+    }
+
+    private static KafkaProxyIngress openShiftRouteIngress(String name, boolean resolvedRefs) {
+        KafkaProxyIngressBuilder builder = new KafkaProxyIngressBuilder()
+                .withNewMetadata().withName(name).withUid(name + "-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
+                .withNewSpec()
+                .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
+                .withNewOpenShiftRoute().endOpenShiftRoute()
                 .endSpec();
         List<Condition> conditions = new ArrayList<>();
         if (resolvedRefs) {
