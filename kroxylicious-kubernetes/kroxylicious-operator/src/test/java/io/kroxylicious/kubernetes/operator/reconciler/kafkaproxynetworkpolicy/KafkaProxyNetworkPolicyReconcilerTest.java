@@ -452,6 +452,32 @@ class KafkaProxyNetworkPolicyReconcilerTest {
     }
 
     @Test
+    void shouldRejectIpBlockExceptOnLoadBalancerIngress() {
+        // Given
+        KafkaProxyIngress ingress = loadBalancerIngress("lb-ingress", PROXY_NAME, Service.ExternalTrafficPolicy.LOCAL);
+        NetworkPolicyPeer withExcept = new NetworkPolicyPeerBuilder()
+                .withNewIpBlock()
+                .withCidr("203.0.113.0/24")
+                .withExcept(List.of("203.0.113.128/25"))
+                .endIpBlock()
+                .build();
+        KafkaProxyNetworkPolicy policy = policyWithIngress("policy", PROXY_NAME, "lb-ingress", List.of(withExcept));
+        ContextStub context = context().proxy(proxy(PROXY_NAME)).declaredIngresses(ingress).allProxyIngresses(ingress);
+
+        // When
+        KafkaProxyNetworkPolicyStatus status = reconcileStatus(policy, context.build());
+
+        // Then
+        conditions(status).singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INVALID,
+                        "A KafkaProxyNetworkPolicy targeting a KafkaProxyIngress with spec.loadBalancer cannot use ipBlock.except.");
+        ConditionListAssert.assertThat(status.getKafkaProxyIngresses().get(0).getConditions())
+                .singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INVALID,
+                        "A KafkaProxyNetworkPolicy targeting a KafkaProxyIngress with spec.loadBalancer cannot use ipBlock.except.");
+    }
+
+    @Test
     void shouldRejectSelectorsOnOpenShiftRouteIngress() {
         // Given
         KafkaProxyIngress ingress = routeIngress("route-ingress", PROXY_NAME);
