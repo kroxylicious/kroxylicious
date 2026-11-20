@@ -36,6 +36,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaServiceBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaClusterBuilder;
 import io.kroxylicious.kubernetes.operator.Annotations;
+import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
 import io.kroxylicious.kubernetes.operator.model.ProxyModel;
 import io.kroxylicious.kubernetes.operator.model.networking.ProxyNetworkingModel;
@@ -231,7 +232,9 @@ class ProxyDeploymentTest {
 
     private void configureProxyModel(ProxyModel proxyModel) {
         resourceContext.put(KafkaProxyContext.KEY_CTX,
-                new KafkaProxyContext(VirtualKafkaClusterReconciler.newStatusFactory(Clock.systemUTC()), proxyModel, Optional.empty(), List.of(), List.of()));
+                new KafkaProxyContext(null, KpnpAbsencePolicy.NO_NP, VirtualKafkaClusterReconciler.newStatusFactory(Clock.systemUTC()), proxyModel, Optional.empty(),
+                        List.of(),
+                        List.of()));
     }
 
     @NonNull

@@ -7,6 +7,7 @@
 package io.kroxylicious.kubernetes.operator.model.networking;
 
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import io.fabric8.kubernetes.api.model.ContainerPort;
@@ -95,6 +96,21 @@ public interface ClusterIngressNetworkingModel {
      */
     default Optional<SharedSniContainerPort> sharedSniContainerPort() {
         return Optional.empty();
+    }
+
+    /**
+     * The ports this ingress exposes on the proxy pods, used when generating {@code NetworkPolicy}
+     * rules. For port-identifies-node ingresses these are the per-node identifying ports; for
+     * SNI-based ingresses they are the shared SNI port.
+     *
+     * @return the client-facing ports on the proxy pod, deduplicated and sorted
+     */
+    default IntStream ingressPorts() {
+        return IntStream.concat(
+                identifyingProxyContainerPorts().mapToInt(ContainerPort::getContainerPort),
+                sharedSniContainerPort().stream().mapToInt(SharedSniContainerPort::containerPort))
+                .distinct()
+                .sorted();
     }
 
     /**

@@ -1,0 +1,23 @@
+apiVersion: "networking.k8s.io/v1"
+kind: "NetworkPolicy"
+metadata:
+  annotations:
+    kroxylicious.io/network-policy-input-hash: "250db8e465410ca2"
+  labels:
+    kroxylicious.io/proxy-name: "example"
+    kroxylicious.io/policy-origin: "default-deny-all"
+  name: "kafkaproxyingress-ingress.cluster-ip"
+  namespace: "proxy-ns"
+  ownerReferences:
+  - apiVersion: "kroxylicious.io/v1alpha1"
+    kind: "KafkaProxy"
+    name: "example"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/managed-by: "kroxylicious-operator"
+      app.kubernetes.io/name: "kroxylicious"
+      app.kubernetes.io/component: "proxy"
+      app.kubernetes.io/instance: "example"
+  policyTypes:
+  - "Ingress"

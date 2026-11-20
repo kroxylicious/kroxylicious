@@ -58,6 +58,7 @@ import io.kroxylicious.kubernetes.operator.checksum.MetadataChecksumGenerator;
 import io.kroxylicious.kubernetes.operator.eventsource.EventSourceBuilder;
 import io.kroxylicious.kubernetes.operator.eventsource.Ref;
 import io.kroxylicious.kubernetes.operator.informer.SharedInformerManager;
+import io.kroxylicious.kubernetes.operator.networkpolicy.EffectiveKafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.operator.networkpolicy.ErrorPolicyTarget;
 import io.kroxylicious.kubernetes.operator.networkpolicy.PolicyTarget;
 import io.kroxylicious.kubernetes.operator.networkpolicy.PolicyTargets;
@@ -117,10 +118,7 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
      * The effective-policy order: ascending {@code metadata.creationTimestamp}, then
      * {@code metadata.name}. The first policy in this order wins.
      */
-    static final Comparator<KafkaProxyNetworkPolicy> EFFECTIVE_POLICY_ORDER = Comparator
-            .comparing((KafkaProxyNetworkPolicy policy) -> policy.getMetadata().getCreationTimestamp(),
-                    Comparator.nullsFirst(Comparator.naturalOrder()))
-            .thenComparing(ResourcesUtil::name);
+    static final Comparator<KafkaProxyNetworkPolicy> EFFECTIVE_POLICY_ORDER = EffectiveKafkaProxyNetworkPolicy.EFFECTIVE_POLICY_ORDER;
 
     private record EntryResult<T extends HasMetadata>(String refName, PolicyTarget<T> target) {
 

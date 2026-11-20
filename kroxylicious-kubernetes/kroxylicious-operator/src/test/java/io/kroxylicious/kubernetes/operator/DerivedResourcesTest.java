@@ -48,6 +48,7 @@ import io.javaoperatorsdk.operator.processing.dependent.kubernetes.KubernetesDep
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProtocolFilter;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaService;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
 import io.kroxylicious.kubernetes.operator.checksum.Crc32ChecksumGenerator;
@@ -55,6 +56,7 @@ import io.kroxylicious.kubernetes.operator.checksum.FixedChecksumGenerator;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy.ClusterRouteDependentResource;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy.ClusterServiceDependentResource;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy.KafkaProxyReconciler;
+import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy.NetworkPolicyDependentResource;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy.ProxyConfigDependentResource;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy.ProxyConfigReconcilePrecondition;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy.ProxyConfigStateDependentResource;
@@ -190,7 +192,8 @@ class DerivedResourcesTest {
                         ProxyConfigDependentResource::desired),
                 new SingletonDependentResourceDesiredFn<>(new ProxyDeploymentDependentResource(), "Deployment", null, ProxyDeploymentDependentResource::desired),
                 new BulkDependentResourceDesiredFn<>(new ClusterServiceDependentResource(), "Service", ClusterServiceDependentResource::desiredResources),
-                new BulkDependentResourceDesiredFn<>(new ClusterRouteDependentResource(), "Route", ClusterRouteDependentResource::desiredResources));
+                new BulkDependentResourceDesiredFn<>(new ClusterRouteDependentResource(), "Route", ClusterRouteDependentResource::desiredResources),
+                new BulkDependentResourceDesiredFn<>(new NetworkPolicyDependentResource(), "NetworkPolicy", NetworkPolicyDependentResource::desiredResources));
         return dependentResourcesShouldEqual(list);
     }
 
@@ -328,17 +331,28 @@ class DerivedResourcesTest {
 
         Set<KafkaProtocolFilter> filterInstances = Set.copyOf(resourcesFromFiles(TestFiles.childFilesMatching(testDir,
                 "in-" + HasMetadata.getKind(KafkaProtocolFilter.class) + "-*.yaml"), KafkaProtocolFilter.class));
+        Set<KafkaProxyNetworkPolicy> networkPolicies = Set.copyOf(resourcesFromFiles(TestFiles.childFilesMatching(testDir,
+                "in-" + HasMetadata.getKind(KafkaProxyNetworkPolicy.class) + "-*.yaml"), KafkaProxyNetworkPolicy.class));
 
         doReturn(filterInstances).when(context).getSecondaryResources(KafkaProtocolFilter.class);
+        doReturn(networkPolicies).when(context).getSecondaryResources(KafkaProxyNetworkPolicy.class);
         doReturn(Set.copyOf(virtualKafkaClusters)).when(context).getSecondaryResources(VirtualKafkaCluster.class);
         doReturn(Set.copyOf(kafkaServiceRefs)).when(context).getSecondaryResources(KafkaService.class);
         doReturn(Set.copyOf(ingresses)).when(context).getSecondaryResources(KafkaProxyIngress.class);
         doReturn(Set.copyOf(routes)).when(context).getSecondaryResources(Route.class);
 
-        new KafkaProxyReconciler(TEST_CLOCK, SecureConfigInterpolator.DEFAULT_INTERPOLATOR)
+        new KafkaProxyReconciler(TEST_CLOCK, SecureConfigInterpolator.DEFAULT_INTERPOLATOR, kpnpAbsent(testDir))
                 .initContext(kafkaProxy, context);
 
         return context;
+    }
+
+    private static KpnpAbsencePolicy kpnpAbsent(Path testDir) throws IOException {
+        Path flagFile = testDir.resolve("in-kpnp-absent.txt");
+        if (!Files.exists(flagFile)) {
+            return KpnpAbsencePolicy.NO_NP;
+        }
+        return KpnpAbsencePolicy.fromValue(Files.readString(flagFile).trim());
     }
 
     private static String fileName(Path testDir) {
