@@ -44,6 +44,8 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProtocolFilterStatus;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressStatus;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicyStatus;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyStatus;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaService;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaServiceStatus;
@@ -542,7 +544,11 @@ public class ResourcesUtil {
             (HasMetadata r) -> r instanceof KafkaProxyIngress i ? Optional.ofNullable(i.getStatus()).map(KafkaProxyIngressStatus::getObservedGeneration).orElse(null)
                     : null,
             "KafkaProxy",
-            (HasMetadata r) -> r instanceof KafkaProxy i ? Optional.ofNullable(i.getStatus()).map(KafkaProxyStatus::getObservedGeneration).orElse(null) : null);
+            (HasMetadata r) -> r instanceof KafkaProxy i ? Optional.ofNullable(i.getStatus()).map(KafkaProxyStatus::getObservedGeneration).orElse(null) : null,
+            "KafkaProxyNetworkPolicy",
+            (HasMetadata r) -> r instanceof KafkaProxyNetworkPolicy p
+                    ? Optional.ofNullable(p.getStatus()).map(KafkaProxyNetworkPolicyStatus::getObservedGeneration).orElse(null)
+                    : null);
 
     /**
      * Checks that the status observedGeneration is equal to the metadata generation. Indicating

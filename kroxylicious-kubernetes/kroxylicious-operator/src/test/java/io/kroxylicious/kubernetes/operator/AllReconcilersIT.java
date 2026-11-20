@@ -69,6 +69,7 @@ import io.kroxylicious.kubernetes.operator.reconciler.kafkaprotocolfilter.KafkaP
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy.KafkaProxyReconciler;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy.KafkaProxyReconcilerIT;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxyingress.KafkaProxyIngressReconciler;
+import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxynetworkpolicy.KafkaProxyNetworkPolicyReconciler;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaservice.KafkaServiceReconciler;
 import io.kroxylicious.kubernetes.operator.reconciler.virtualkafkacluster.VirtualKafkaClusterReconciler;
 import io.kroxylicious.kubernetes.operator.resolver.DependencyResolver;
@@ -119,6 +120,7 @@ class AllReconcilersIT {
             .withReconciler(new KafkaProxyIngressReconciler(Clock.systemUTC()))
             .withReconciler(new KafkaServiceReconciler(Clock.systemUTC(), sharedInformerManager))
             .withReconciler(new KafkaProtocolFilterReconciler(Clock.systemUTC(), SecureConfigInterpolator.DEFAULT_INTERPOLATOR, sharedInformerManager))
+            .withReconciler(new KafkaProxyNetworkPolicyReconciler(Clock.systemUTC(), sharedInformerManager))
             .withSetupAction(() -> {
                 try (KubernetesClient client = OperatorTestUtils.kubeClient()) {
                     client.apiextensions().v1().customResourceDefinitions().resource(StrimziCrdUtils.kafkaCrd()).createOr(Updatable::update);
