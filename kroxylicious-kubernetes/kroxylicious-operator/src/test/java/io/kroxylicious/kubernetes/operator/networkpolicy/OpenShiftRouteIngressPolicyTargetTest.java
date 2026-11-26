@@ -21,9 +21,11 @@ import io.fabric8.openshift.api.model.RouteBuilder;
 import io.kroxylicious.kubernetes.api.common.Condition;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressBuilder;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressSpecBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicyBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicySpec;
+import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -91,6 +93,7 @@ class OpenShiftRouteIngressPolicyTargetTest {
             assertThat(issue.reason()).isEqualTo(Condition.REASON_INVALID);
             assertThat(issue.message()).contains("can only have rules using ipBlock");
         });
+        assertThat(target.generatesPolicyDespiteInvalid(policy)).isFalse();
     }
 
     @Test
@@ -139,7 +142,7 @@ class OpenShiftRouteIngressPolicyTargetTest {
     }
 
     @Test
-    void shouldFormatTheWhitelistAsSpaceSeparatedDedupedSortedValues() {
+    void shouldFormatTheAllowlistAsSpaceSeparatedDedupedSortedValues() {
         // Given
         KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(
                 ipBlock("203.0.113.0/24"),
@@ -148,79 +151,299 @@ class OpenShiftRouteIngressPolicyTargetTest {
                 ipBlock("2001:db8::/32")));
 
         // When
-        Optional<String> whitelist = OpenShiftRouteIngressPolicyTarget.ipWhitelist(policy, openShiftRouteIngress());
+        Optional<String> allowlist = OpenShiftRouteIngressPolicyTarget.expectedIpAllowlist(policy, KpnpAbsencePolicy.NO_NP, openShiftRouteIngress());
 
         // Then
-        assertThat(whitelist).hasValue("198.51.100.10/32 2001:db8::/32 203.0.113.0/24");
+        assertThat(allowlist).hasValue("198.51.100.10/32 2001:db8::/32 203.0.113.0/24");
     }
 
     @Test
-    void shouldNotProduceAWhitelistWhenTheEntryIsEmpty() {
+    void shouldWriteTheDenySentinelWhenTheEntryIsEmpty() {
         // Given
         KafkaProxyNetworkPolicy policy = policyWithPeers(List.of());
 
-        // Then - the pod-level policy denies ingress instead
-        assertThat(OpenShiftRouteIngressPolicyTarget.ipWhitelist(policy, openShiftRouteIngress())).isEmpty();
+        // Then - an empty annotation would mean "no restriction" to the Router
+        assertThat(OpenShiftRouteIngressPolicyTarget.expectedIpAllowlist(policy, KpnpAbsencePolicy.NO_NP, openShiftRouteIngress()))
+                .hasValue(IpAllowlist.IP_WHITELIST_DENY_ALL);
     }
 
     @Test
-    void shouldNotProduceAWhitelistWhenTheEntryIsInvalid() {
+    void shouldNotProduceAnAllowlistWhenTheEntryIsInvalid() {
         // Given
         KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(ipBlock("not-a-cidr")));
 
         // Then
-        assertThat(OpenShiftRouteIngressPolicyTarget.ipWhitelist(policy, openShiftRouteIngress())).isEmpty();
+        assertThat(OpenShiftRouteIngressPolicyTarget.expectedIpAllowlist(policy, KpnpAbsencePolicy.NO_NP, openShiftRouteIngress())).isEmpty();
     }
 
     @Test
-    void shouldNotProduceAWhitelistWhenThereIsNoPolicy() {
+    void shouldNotProduceAnAllowlistWhenThereIsNoPolicyAndTheAbsentPolicyIsAllowAll() {
+        assertThat(OpenShiftRouteIngressPolicyTarget.expectedIpAllowlist(null, KpnpAbsencePolicy.ALLOW_ALL, openShiftRouteIngress())).isEmpty();
+        assertThat(OpenShiftRouteIngressPolicyTarget.expectedIpAllowlist(null, KpnpAbsencePolicy.NO_NP, openShiftRouteIngress())).isEmpty();
+    }
+
+    @Test
+    void shouldWriteTheDenySentinelWhenThereIsNoPolicyAndTheAbsentPolicyIsDenyAll() {
+        assertThat(OpenShiftRouteIngressPolicyTarget.expectedIpAllowlist(null, KpnpAbsencePolicy.DENY_ALL, openShiftRouteIngress()))
+                .hasValue(IpAllowlist.IP_WHITELIST_DENY_ALL);
+    }
+
+    @Test
+    void shouldWriteTheDenySentinelForADenyAllFallbackEntry() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithNoEntry(KafkaProxyNetworkPolicySpec.DefaultIngress.DENYALL);
+
         // Then
-        assertThat(OpenShiftRouteIngressPolicyTarget.ipWhitelist(null, openShiftRouteIngress())).isEmpty();
+        assertThat(OpenShiftRouteIngressPolicyTarget.expectedIpAllowlist(policy, KpnpAbsencePolicy.NO_NP, openShiftRouteIngress()))
+                .hasValue(IpAllowlist.IP_WHITELIST_DENY_ALL);
     }
 
     @Test
-    void shouldReplaceAnyExistingWhitelistAnnotation() {
+    void shouldNotProduceAnAllowlistForAnAllowAllFallbackEntry() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithNoEntry(KafkaProxyNetworkPolicySpec.DefaultIngress.ALLOWALL);
+
+        // Then
+        assertThat(OpenShiftRouteIngressPolicyTarget.expectedIpAllowlist(policy, KpnpAbsencePolicy.NO_NP, openShiftRouteIngress())).isEmpty();
+    }
+
+    @Test
+    void shouldAcceptAnEquivalentUserWhitelistAnnotation() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(ipBlock("203.0.113.0/24"), ipBlock("198.51.100.10/32")));
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "198.51.100.10 203.0.113.99/24"));
+        OpenShiftRouteIngressPolicyTarget target = new OpenShiftRouteIngressPolicyTarget(ingress, true);
+
+        // Then
+        assertThat(target.validateAccepted(policy)).isEmpty();
+        assertThat(target.generatesPolicyDespiteInvalid(policy)).isFalse();
+    }
+
+    @Test
+    void shouldAcceptAnEquivalentUserAllowlistAnnotation() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(ipBlock("203.0.113.0/24")));
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION, "203.0.113.0/24 203.0.113.0/24"));
+        OpenShiftRouteIngressPolicyTarget target = new OpenShiftRouteIngressPolicyTarget(ingress, true);
+
+        // Then
+        assertThat(target.validateAccepted(policy)).isEmpty();
+    }
+
+    @Test
+    void shouldRejectADifferingUserWhitelistAnnotationButStillGenerate() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(ipBlock("203.0.113.0/24")));
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "198.51.100.0/24"));
+        OpenShiftRouteIngressPolicyTarget target = new OpenShiftRouteIngressPolicyTarget(ingress, true);
+
+        // Then
+        assertThat(target.validateAccepted(policy)).hasValueSatisfying(issue -> {
+            assertThat(issue.reason()).isEqualTo(Condition.REASON_INVALID);
+            assertThat(issue.message()).contains("198.51.100.0/24", "203.0.113.0/24");
+        });
+        assertThat(target.generatesPolicyDespiteInvalid(policy)).isTrue();
+    }
+
+    @Test
+    void shouldRejectADifferingUserAllowlistAnnotation() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(ipBlock("203.0.113.0/24")));
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION, "198.51.100.0/24"));
+        OpenShiftRouteIngressPolicyTarget target = new OpenShiftRouteIngressPolicyTarget(ingress, true);
+
+        // Then
+        assertThat(target.validateAccepted(policy)).hasValueSatisfying(issue -> assertThat(issue.reason()).isEqualTo(Condition.REASON_INVALID));
+    }
+
+    @Test
+    void shouldRejectAnEmptyStringUserAnnotationAsAnEmptySet() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(ipBlock("203.0.113.0/24")));
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, ""));
+        OpenShiftRouteIngressPolicyTarget target = new OpenShiftRouteIngressPolicyTarget(ingress, true);
+
+        // Then
+        assertThat(target.validateAccepted(policy)).hasValueSatisfying(issue -> assertThat(issue.reason()).isEqualTo(Condition.REASON_INVALID));
+    }
+
+    @Test
+    void shouldRejectAnInvalidUserAnnotationValue() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(ipBlock("203.0.113.0/24")));
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "not-an-ip"));
+        OpenShiftRouteIngressPolicyTarget target = new OpenShiftRouteIngressPolicyTarget(ingress, true);
+
+        // Then
+        assertThat(target.validateAccepted(policy)).hasValueSatisfying(issue -> assertThat(issue.reason()).isEqualTo(Condition.REASON_INVALID));
+    }
+
+    @Test
+    void shouldReportTheMechanismIssueRatherThanAnAliasConflictForAnInvalidRule() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(new NetworkPolicyPeerBuilder()
+                .withNewNamespaceSelector().withMatchLabels(Map.of("kubernetes.io/metadata.name", "clients")).endNamespaceSelector()
+                .build()));
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "198.51.100.0/24"));
+        OpenShiftRouteIngressPolicyTarget target = new OpenShiftRouteIngressPolicyTarget(ingress, true);
+
+        // Then
+        assertThat(target.validateAccepted(policy)).hasValueSatisfying(issue -> assertThat(issue.message()).contains("can only have rules using ipBlock"));
+        assertThat(target.generatesPolicyDespiteInvalid(policy)).isFalse();
+    }
+
+    @Test
+    void shouldNotReportAFallbackConflictWhenTheUserAliasMatchesTheSentinel() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithNoEntry(KafkaProxyNetworkPolicySpec.DefaultIngress.DENYALL);
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION, "0.0.0.0"));
+
+        // Then
+        assertThat(OpenShiftRouteIngressPolicyTarget.fallbackAliasConflict(policy, true, ingress)).isEmpty();
+    }
+
+    @Test
+    void shouldReportAFallbackConflictForAnAbsentPolicyUnderDenyAll() {
+        // Given
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "203.0.113.0/24"));
+
+        // Then
+        assertThat(OpenShiftRouteIngressPolicyTarget.fallbackAliasConflict(null, KpnpAbsencePolicy.DENY_ALL, true, ingress))
+                .hasValueSatisfying(issue -> {
+                    assertThat(issue.reason()).isEqualTo(Condition.REASON_INVALID);
+                    assertThat(issue.message()).contains("KROXYLICIOUS_KPNP_ABSENT=deny-all", "0.0.0.0/32");
+                });
+    }
+
+    @Test
+    void shouldNotReportAFallbackConflictForAnAllowAllFallback() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithNoEntry(KafkaProxyNetworkPolicySpec.DefaultIngress.ALLOWALL);
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "203.0.113.0/24"));
+
+        // Then
+        assertThat(OpenShiftRouteIngressPolicyTarget.fallbackAliasConflict(policy, true, ingress)).isEmpty();
+        assertThat(OpenShiftRouteIngressPolicyTarget.fallbackAliasConflict(null, KpnpAbsencePolicy.ALLOW_ALL, true, ingress)).isEmpty();
+        assertThat(OpenShiftRouteIngressPolicyTarget.fallbackAliasConflict(null, KpnpAbsencePolicy.NO_NP, true, ingress)).isEmpty();
+    }
+
+    @Test
+    void shouldReplaceBothAliasesWithTheAuthoritativeValue() {
         // Given
         Route route = new RouteBuilder()
-                .withNewMetadata().withName("route").addToAnnotations(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "0.0.0.0/0").endMetadata()
+                .withNewMetadata().withName("route")
+                .addToAnnotations(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "0.0.0.0/0")
+                .addToAnnotations(OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION, "0.0.0.0/0")
+                .endMetadata()
                 .build();
         KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(ipBlock("203.0.113.0/24")));
 
         // When
-        OpenShiftRouteIngressPolicyTarget.applyIpWhitelist(route, policy, openShiftRouteIngress());
+        OpenShiftRouteIngressPolicyTarget.applyIpAllowlist(route, policy, KpnpAbsencePolicy.NO_NP, openShiftRouteIngress());
 
         // Then
         assertThat(route.getMetadata().getAnnotations())
-                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "203.0.113.0/24");
+                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "203.0.113.0/24")
+                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION, "203.0.113.0/24");
     }
 
     @Test
-    void shouldNotAnnotateTheRouteWhenThereIsNoEntry() {
+    void shouldWriteTheDenySentinelToBothAliasesForAnEmptyEntry() {
         // Given
         Route route = new RouteBuilder()
-                .withNewMetadata().withName("route").addToAnnotations(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "203.0.113.0/24").endMetadata()
+                .withNewMetadata().withName("route").endMetadata()
                 .build();
         KafkaProxyNetworkPolicy policy = policyWithPeers(List.of());
-        // Remove the entry by using a policy that declares an empty ingress list
-        KafkaProxyNetworkPolicy policyWithoutEntry = new KafkaProxyNetworkPolicyBuilder(policy)
-                .editSpec().withKafkaProxyIngresses(List.of()).endSpec()
+
+        // When
+        OpenShiftRouteIngressPolicyTarget.applyIpAllowlist(route, policy, KpnpAbsencePolicy.NO_NP, openShiftRouteIngress());
+
+        // Then
+        assertThat(route.getMetadata().getAnnotations())
+                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, IpAllowlist.IP_WHITELIST_DENY_ALL)
+                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION, IpAllowlist.IP_WHITELIST_DENY_ALL);
+    }
+
+    @Test
+    void shouldWriteTheDenySentinelToBothAliasesForADenyAllFallback() {
+        // Given
+        Route route = new RouteBuilder()
+                .withNewMetadata().withName("route").endMetadata()
                 .build();
 
         // When
-        OpenShiftRouteIngressPolicyTarget.applyIpWhitelist(route, policyWithoutEntry, openShiftRouteIngress());
+        OpenShiftRouteIngressPolicyTarget.applyIpAllowlist(route, null, KpnpAbsencePolicy.DENY_ALL, openShiftRouteIngress());
+
+        // Then
+        assertThat(route.getMetadata().getAnnotations())
+                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, IpAllowlist.IP_WHITELIST_DENY_ALL)
+                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION, IpAllowlist.IP_WHITELIST_DENY_ALL);
+    }
+
+    @Test
+    void shouldNotAnnotateTheRouteWhenThereIsNoEntryAndTheFallbackIsAllowAll() {
+        // Given
+        Route route = new RouteBuilder()
+                .withNewMetadata().withName("route")
+                .addToAnnotations(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "203.0.113.0/24")
+                .endMetadata()
+                .build();
+        KafkaProxyNetworkPolicy policy = policyWithNoEntry(KafkaProxyNetworkPolicySpec.DefaultIngress.ALLOWALL);
+
+        // When
+        OpenShiftRouteIngressPolicyTarget.applyIpAllowlist(route, policy, KpnpAbsencePolicy.NO_NP, openShiftRouteIngress());
 
         // Then - the user's annotation is left untouched
         assertThat(route.getMetadata().getAnnotations())
-                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "203.0.113.0/24");
+                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "203.0.113.0/24")
+                .doesNotContainKey(OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION);
+    }
+
+    @Test
+    void shouldStillApplyTheAuthoritativeValueWhenTheUserAnnotationConflicts() {
+        // Given
+        KafkaProxyNetworkPolicy policy = policyWithPeers(List.of(ipBlock("203.0.113.0/24")));
+        KafkaProxyIngress ingress = openShiftRouteIngressWithAnnotations(Map.of(
+                OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "198.51.100.0/24"));
+        Route route = new RouteBuilder()
+                .withNewMetadata().withName("route")
+                .addToAnnotations(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "198.51.100.0/24")
+                .endMetadata()
+                .build();
+
+        // When
+        OpenShiftRouteIngressPolicyTarget.applyIpAllowlist(route, policy, KpnpAbsencePolicy.NO_NP, ingress);
+
+        // Then
+        assertThat(route.getMetadata().getAnnotations())
+                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "203.0.113.0/24")
+                .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION, "203.0.113.0/24");
     }
 
     private static KafkaProxyIngress openShiftRouteIngress() {
+        return openShiftRouteIngressWithAnnotations(Map.of());
+    }
+
+    private static KafkaProxyIngress openShiftRouteIngressWithAnnotations(Map<String, String> annotations) {
+        KafkaProxyIngressSpecBuilder specBuilder = new KafkaProxyIngressSpecBuilder()
+                .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
+                .withNewOpenShiftRoute().endOpenShiftRoute();
+        if (!annotations.isEmpty()) {
+            specBuilder.withNewInfrastructure().withAnnotations(annotations).endInfrastructure();
+        }
         return new KafkaProxyIngressBuilder()
                 .withNewMetadata().withName(INGRESS_NAME).endMetadata()
-                .withNewSpec()
-                .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
-                .withNewOpenShiftRoute().endOpenShiftRoute()
-                .endSpec()
+                .withSpec(specBuilder.build())
                 .build();
     }
 
@@ -246,6 +469,24 @@ class OpenShiftRouteIngressPolicyTargetTest {
                 .withNewIngressRef().withName(INGRESS_NAME).endIngressRef()
                 .withAllowIngressFrom(peers)
                 .endKafkaProxyIngress()
+                .endSpec()
+                .build();
+    }
+
+    private static KafkaProxyNetworkPolicy policyWithNoEntry(KafkaProxyNetworkPolicySpec.DefaultIngress defaultIngress) {
+        return new KafkaProxyNetworkPolicyBuilder()
+                .withNewMetadata().withName("policy").endMetadata()
+                .withNewSpec()
+                .withDefaultIngress(defaultIngress)
+                .withDefaultEgress(KafkaProxyNetworkPolicySpec.DefaultEgress.DENYALL)
+                .withNewKafkaProxy()
+                .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
+                .withAllowEgressToClusterDns(false)
+                .withAllowIngressForMetrics(List.of())
+                .endKafkaProxy()
+                .withKafkaProxyIngresses(List.of())
+                .withKafkaServices(List.of())
+                .withKafkaProtocolFilters(List.of())
                 .endSpec()
                 .build();
     }

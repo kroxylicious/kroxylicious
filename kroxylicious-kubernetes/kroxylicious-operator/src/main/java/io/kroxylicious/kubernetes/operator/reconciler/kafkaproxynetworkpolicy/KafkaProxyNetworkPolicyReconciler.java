@@ -247,10 +247,12 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
         DuplicateTargets duplicates = duplicateTargets(kafkaProxyNetworkPolicy);
         Optional<String> duplicateEntry = duplicateEntryMessage(duplicates);
         List<String> missingTargets = missingTargets(context, ingressResults, serviceResults, filterResults);
+        List<String> fallbackAliasConflicts = fallbackAliasConflicts(kafkaProxyNetworkPolicy, context, openShiftRoutesSupported);
 
         Condition resolvedRefs = resolvedRefsCondition(kafkaProxyNetworkPolicy, proxyOpt, ingressResults, serviceResults, filterResults);
         List<EntryResult<?>> allEntryResults = allResults(ingressResults, serviceResults, filterResults).toList();
-        Condition accepted = acceptedCondition(kafkaProxyNetworkPolicy, resolvedRefs, conflictingPolicyName, duplicateEntry, allEntryResults, missingTargets);
+        Condition accepted = acceptedCondition(kafkaProxyNetworkPolicy, resolvedRefs, conflictingPolicyName, duplicateEntry, allEntryResults, missingTargets,
+                fallbackAliasConflicts);
 
         var ingressStatuses = buildIngressStatuses(kafkaProxyNetworkPolicy, proxyOpt, ingressResults, duplicates.ingressNames());
         var serviceStatuses = buildServiceStatuses(kafkaProxyNetworkPolicy, proxyOpt, serviceResults, duplicates.serviceNames());
@@ -335,7 +337,8 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
                                         Optional<String> conflictingPolicyName,
                                         Optional<String> duplicateEntry,
                                         List<EntryResult<?>> allResults,
-                                        List<String> missingTargets) {
+                                        List<String> missingTargets,
+                                        List<String> fallbackAliasConflicts) {
         if (conflictingPolicyName.isPresent()) {
             String proxyName = KafkaProxyNetworkPolicyEventSourceMappers.proxyName(kafkaProxyNetworkPolicy);
             return statusFactory.newFalseCondition(kafkaProxyNetworkPolicy, Condition.Type.Accepted,
@@ -360,8 +363,12 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
             return statusFactory.newFalseCondition(kafkaProxyNetworkPolicy, Condition.Type.Accepted, issue.reason(), issue.message());
         }
         if (!missingTargets.isEmpty()) {
+            String message = incompleteMessage(missingTargets);
+            if (!fallbackAliasConflicts.isEmpty()) {
+                message += ". " + String.join(" ", fallbackAliasConflicts);
+            }
             return statusFactory.newFalseCondition(kafkaProxyNetworkPolicy, Condition.Type.Accepted,
-                    Condition.REASON_INCOMPLETE, incompleteMessage(missingTargets));
+                    Condition.REASON_INCOMPLETE, message);
         }
         return statusFactory.newTrueCondition(kafkaProxyNetworkPolicy, Condition.Type.Accepted);
     }
@@ -467,6 +474,21 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
                 context.getSecondaryResourcesAsStream(KafkaProtocolFilter.class, ALL_PROXY_FILTERS_EVENT_SOURCE_NAME).map(ResourcesUtil::name).toList());
         missing.sort(String::compareTo);
         return missing;
+    }
+
+    private static List<String> fallbackAliasConflicts(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy,
+                                                       Context<KafkaProxyNetworkPolicy> context,
+                                                       boolean openShiftRoutesSupported) {
+        if (!openShiftRoutesSupported) {
+            return List.of();
+        }
+        return context.getSecondaryResourcesAsStream(KafkaProxyIngress.class, ALL_PROXY_INGRESSES_EVENT_SOURCE_NAME)
+                .filter(OpenShiftRouteIngressPolicyTarget::isOpenShiftRoute)
+                .map(ingress -> OpenShiftRouteIngressPolicyTarget.fallbackAliasConflict(kafkaProxyNetworkPolicy, true, ingress))
+                .flatMap(Optional::stream)
+                .map(PolicyTarget.ReasonMessage::message)
+                .sorted()
+                .toList();
     }
 
     private static <T extends HasMetadata> Set<String> declaredNames(List<EntryResult<T>> results) {

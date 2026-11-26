@@ -328,7 +328,11 @@ public class NetworkPolicyDependentResource
                                                                                    boolean openShiftRoutesSupported) {
         PolicyTarget<KafkaProxyIngress> target = PolicyTargets.targetForIngress(ingress, proxyRefName(policy), "spec.kafkaProxyIngresses",
                 openShiftRoutesSupported);
-        if (target.validateRefsResolved(policy).isEmpty() && target.validateAccepted(policy).isEmpty()) {
+        if (target.validateRefsResolved(policy).isPresent()) {
+            return Optional.empty();
+        }
+        if (target.validateAccepted(policy).isEmpty()
+                || target instanceof IngressPolicyTarget ingressTarget && ingressTarget.generatesPolicyDespiteInvalid(policy)) {
             return Optional.of(target);
         }
         return Optional.empty();

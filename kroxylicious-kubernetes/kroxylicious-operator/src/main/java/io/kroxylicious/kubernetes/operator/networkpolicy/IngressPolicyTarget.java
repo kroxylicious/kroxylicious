@@ -41,4 +41,20 @@ public sealed interface IngressPolicyTarget extends PolicyTarget<KafkaProxyIngre
      */
     Optional<List<NetworkPolicyIngressRule>> ingressRules(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy,
                                                           List<Integer> ports);
+
+    /**
+     * Returns true when this target's declared rules must still generate a policy even though
+     * {@link #validateAccepted(KafkaProxyNetworkPolicy)} rejects the entry.
+     * <p>
+     * This exists for the OpenShift Route annotation conflict: the KPNP remains the source of
+     * truth for the Route aliases and the pod-level policy only admits the Router, so generation
+     * must proceed while the conflict is reported in status. Every other validation failure must
+     * prevent generation of the invalid rules.
+     *
+     * @param kafkaProxyNetworkPolicy the policy containing the entry
+     * @return true if generation should proceed despite a rejected entry
+     */
+    default boolean generatesPolicyDespiteInvalid(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy) {
+        return false;
+    }
 }

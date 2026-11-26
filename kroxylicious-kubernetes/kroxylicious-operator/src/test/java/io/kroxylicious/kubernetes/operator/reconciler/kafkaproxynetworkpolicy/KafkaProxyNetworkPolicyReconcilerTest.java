@@ -37,6 +37,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressBuilder;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressSpecBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicyBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicySpec;
@@ -513,6 +514,64 @@ class KafkaProxyNetworkPolicyReconcilerTest {
     }
 
     @Test
+    void shouldIncludeADenyAllFallbackAliasConflictInTheIncompleteMessage() {
+        // Given - the ingress has no entry, so the deny-all fallback applies
+        KafkaProxyIngress ingress = routeIngress("route-ingress", PROXY_NAME,
+                Map.of("haproxy.router.openshift.io/ip_whitelist", "198.51.100.0/24"));
+        KafkaProxyNetworkPolicy policy = policy("policy", PROXY_NAME);
+        ContextStub context = context().proxy(proxy(PROXY_NAME)).allProxyIngresses(ingress);
+
+        // When
+        KafkaProxyNetworkPolicyStatus status = reconcileStatus(policy, context.build());
+
+        // Then
+        String expectedMessage = ("KafkaProxyIngress 'route-ingress' is attached to this proxy but has no entry in this KafkaProxyNetworkPolicy. "
+                + "The KafkaProxyIngress 'route-ingress' sets the haproxy.router.openshift.io/ip_whitelist annotation to '198.51.100.0/24', "
+                + "which does not match the effective Route policy from defaultIngress: deny-all ('0.0.0.0/32'). "
+                + "Remove the annotation or make it equivalent to the fallback policy.");
+        conditions(status).singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INCOMPLETE, expectedMessage);
+    }
+
+    @Test
+    void shouldRejectAnOpenShiftRouteEntryWhoseUserWhitelistDisagreesWithTheDeclaredPolicy() {
+        // Given
+        KafkaProxyIngress ingress = routeIngress("route-ingress", PROXY_NAME,
+                Map.of("haproxy.router.openshift.io/ip_whitelist", "198.51.100.0/24"));
+        KafkaProxyNetworkPolicy policy = policyWithIngress("policy", PROXY_NAME, "route-ingress", List.of(ipBlock("203.0.113.0/24")));
+        ContextStub context = context().proxy(proxy(PROXY_NAME)).declaredIngresses(ingress).allProxyIngresses(ingress);
+
+        // When
+        KafkaProxyNetworkPolicyStatus status = reconcileStatus(policy, context.build());
+
+        // Then
+        String expectedMessage = ("The KafkaProxyIngress 'route-ingress' sets the haproxy.router.openshift.io/ip_whitelist annotation to '198.51.100.0/24', "
+                + "which does not match the allowlist declared by this KafkaProxyNetworkPolicy ('203.0.113.0/24'). "
+                + "Remove the annotation or make it equivalent to the declared allowIngressFrom.");
+        conditions(status).singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INVALID, expectedMessage);
+        ConditionListAssert.assertThat(status.getKafkaProxyIngresses().get(0).getConditions())
+                .singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INVALID, expectedMessage);
+    }
+
+    @Test
+    void shouldAcceptAnOpenShiftRouteEntryWhoseUserAllowlistIsEquivalentToTheDeclaredPolicy() {
+        // Given
+        KafkaProxyIngress ingress = routeIngress("route-ingress", PROXY_NAME,
+                Map.of("haproxy.router.openshift.io/ip_allowlist", "203.0.113.0/24 198.51.100.10"));
+        KafkaProxyNetworkPolicy policy = policyWithIngress("policy", PROXY_NAME, "route-ingress",
+                List.of(ipBlock("203.0.113.0/24"), ipBlock("198.51.100.10/32")));
+        ContextStub context = context().proxy(proxy(PROXY_NAME)).declaredIngresses(ingress).allProxyIngresses(ingress);
+
+        // When
+        KafkaProxyNetworkPolicyStatus status = reconcileStatus(policy, context.build());
+
+        // Then
+        conditions(status).singleOfType(Condition.Type.Accepted).isAcceptedTrue();
+    }
+
+    @Test
     void shouldRejectOpenShiftRouteIngressWhenTheRouteApiIsNotSupported() {
         // Given
         KafkaProxyIngress ingress = routeIngress("route-ingress", PROXY_NAME);
@@ -682,13 +741,20 @@ class KafkaProxyNetworkPolicyReconcilerTest {
     }
 
     private static KafkaProxyIngress routeIngress(String name, String proxyName) {
-        KafkaProxyIngressBuilder builder = new KafkaProxyIngressBuilder()
-                .withNewMetadata().withName(name).withNamespace(NAMESPACE).withGeneration(GENERATION).endMetadata()
-                .withNewSpec()
+        return routeIngress(name, proxyName, Map.of());
+    }
+
+    private static KafkaProxyIngress routeIngress(String name, String proxyName, Map<String, String> infrastructureAnnotations) {
+        KafkaProxyIngressSpecBuilder specBuilder = new KafkaProxyIngressSpecBuilder()
                 .withNewProxyRef().withName(proxyName).endProxyRef()
                 .withNewOpenShiftRoute()
-                .endOpenShiftRoute()
-                .endSpec();
+                .endOpenShiftRoute();
+        if (!infrastructureAnnotations.isEmpty()) {
+            specBuilder.withNewInfrastructure().withAnnotations(infrastructureAnnotations).endInfrastructure();
+        }
+        KafkaProxyIngressBuilder builder = new KafkaProxyIngressBuilder()
+                .withNewMetadata().withName(name).withNamespace(NAMESPACE).withGeneration(GENERATION).endMetadata()
+                .withSpec(specBuilder.build());
         return withStatus(builder, true).build();
     }
 
