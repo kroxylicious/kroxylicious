@@ -88,9 +88,6 @@ rules:
       - stage_release.yaml
       - system-tests-merge.yaml
       - system-tests-pr.yaml
-  dependabot-cooldown:
-    ignore:
-      - dependabot.yaml
   dangerous-triggers:
     ignore:
       - operator-tests-microshift.yaml
