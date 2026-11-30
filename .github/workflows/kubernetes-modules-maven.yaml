@@ -18,7 +18,7 @@ name: Build Kroxylicious Kubernetes Modules
 
 on:
   push:
-    branches: [ main, 'release/**' ]
+    branches: [ main, 'release/**', 'epic/**' ]
   pull_request:
     types: [ opened, synchronize, reopened ]
   merge_group:

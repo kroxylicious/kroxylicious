@@ -18,7 +18,7 @@ name: "Unit Test All"
 
 on:
   push:
-    branches: [ main, 'release/**' ]
+    branches: [ main, 'release/**', 'epic/**' ]
   pull_request:
     types: [ opened, synchronize, reopened ]
   merge_group:
@@ -264,7 +264,8 @@ jobs:
     needs: [ compute_pom_version, select_architectures ]
     uses: ./.github/workflows/build-kroxylicious-container-images.yaml
     with:
-      push-images: ${{ github.event_name == 'push' }}
+      # epic/** branches build the images as validation but never publish them.
+      push-images: ${{ github.event_name == 'push' && !startsWith(github.ref_name, 'epic/') }}
       arches: ${{ needs.select_architectures.outputs.arches }}
       additional-tags: ${{ github.event_name == 'push' && needs.compute_pom_version.outputs.version || '' }}
     secrets:
