@@ -26,7 +26,7 @@ public class KroxyliciousKafkaProxyIngressTemplates {
      * @return the Kafka proxy ingress builder
      */
     public static KafkaProxyIngressBuilder loadBalancerWithProxyProtocolAndAwsAnnotation(
-            String bootstrapAddress, String advertisedBrokerAddressPattern) {
+                                                                                         String bootstrapAddress, String advertisedBrokerAddressPattern) {
         // @formatter:off
         return new KafkaProxyIngressBuilder()
                 .withNewMetadata()
