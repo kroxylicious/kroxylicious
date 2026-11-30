@@ -41,7 +41,7 @@ class ControllerConfigurerTest {
         // Then
         assertThat(configurer.getWatchedNamespaces()).isNull();
         assertThat(configurer.getMaxReconciliationInterval()).isEmpty();
-        assertThat(configurer.getKpnpAbsent()).isEqualTo(KpnpAbsent.NO_NP);
+        assertThat(configurer.getKpnpAbsent()).isEqualTo(KpnpAbsencePolicy.NO_NP);
     }
 
     @Test
@@ -51,7 +51,7 @@ class ControllerConfigurerTest {
         ControllerConfigurer configurer = new ControllerConfigurer();
 
         // Then
-        assertThat(configurer.getKpnpAbsent()).isEqualTo(KpnpAbsent.ALLOW_ALL);
+        assertThat(configurer.getKpnpAbsent()).isEqualTo(KpnpAbsencePolicy.ALLOW_ALL);
     }
 
     @Test
@@ -61,7 +61,7 @@ class ControllerConfigurerTest {
         ControllerConfigurer configurer = new ControllerConfigurer();
 
         // Then
-        assertThat(configurer.getKpnpAbsent()).isEqualTo(KpnpAbsent.DENY_ALL);
+        assertThat(configurer.getKpnpAbsent()).isEqualTo(KpnpAbsencePolicy.DENY_ALL);
     }
 
     @Test
@@ -71,7 +71,7 @@ class ControllerConfigurerTest {
         ControllerConfigurer configurer = new ControllerConfigurer();
 
         // Then
-        assertThat(configurer.getKpnpAbsent()).isEqualTo(KpnpAbsent.NO_NP);
+        assertThat(configurer.getKpnpAbsent()).isEqualTo(KpnpAbsencePolicy.NO_NP);
     }
 
     @Test

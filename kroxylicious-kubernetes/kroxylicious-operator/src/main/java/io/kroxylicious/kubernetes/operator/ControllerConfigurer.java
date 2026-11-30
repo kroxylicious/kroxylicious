@@ -44,7 +44,7 @@ class ControllerConfigurer {
     private final Duration maxReconciliationInterval;
     @Nullable
     private final Set<String> watchedNamespaces;
-    private final KpnpAbsent kpnpAbsent;
+    private final KpnpAbsencePolicy kpnpAbsent;
 
     ControllerConfigurer() {
         this(getWatchedNamespacesFromEnvironment(), getMaxReconciliationIntervalFromEnvironment(), getKpnpAbsentFromEnvironment());
@@ -57,7 +57,7 @@ class ControllerConfigurer {
      */
     @VisibleForTesting
     ControllerConfigurer(@Nullable Set<String> watchedNamespaces, @Nullable Duration maxReconciliationInterval) {
-        this(watchedNamespaces, maxReconciliationInterval, KpnpAbsent.NO_NP);
+        this(watchedNamespaces, maxReconciliationInterval, KpnpAbsencePolicy.NO_NP);
     }
 
     /**
@@ -67,7 +67,7 @@ class ControllerConfigurer {
      * @param kpnpAbsent the policy to apply when a proxy has no {@code KafkaProxyNetworkPolicy}
      */
     @VisibleForTesting
-    ControllerConfigurer(@Nullable Set<String> watchedNamespaces, @Nullable Duration maxReconciliationInterval, KpnpAbsent kpnpAbsent) {
+    ControllerConfigurer(@Nullable Set<String> watchedNamespaces, @Nullable Duration maxReconciliationInterval, KpnpAbsencePolicy kpnpAbsent) {
         this.watchedNamespaces = watchedNamespaces;
         this.maxReconciliationInterval = maxReconciliationInterval;
         this.kpnpAbsent = Objects.requireNonNull(kpnpAbsent);
@@ -116,7 +116,7 @@ class ControllerConfigurer {
     /**
      * @return the policy to apply when a proxy has no {@code KafkaProxyNetworkPolicy}
      */
-    KpnpAbsent getKpnpAbsent() {
+    KpnpAbsencePolicy getKpnpAbsent() {
         return kpnpAbsent;
     }
 
@@ -163,14 +163,14 @@ class ControllerConfigurer {
                 .collect(Collectors.toSet());
     }
 
-    private static KpnpAbsent getKpnpAbsentFromEnvironment() {
+    private static KpnpAbsencePolicy getKpnpAbsentFromEnvironment() {
         String envValue = System.getenv(OperatorMain.KROXYLICIOUS_KPNP_ABSENT_VAR_NAME);
         if (envValue == null) {
             // TODO(pr-10): default to ALLOW_ALL once NetworkPolicy generation is enabled by default
-            return KpnpAbsent.NO_NP;
+            return KpnpAbsencePolicy.NO_NP;
         }
         try {
-            return KpnpAbsent.fromValue(envValue);
+            return KpnpAbsencePolicy.fromValue(envValue);
         }
         catch (IllegalArgumentException e) {
             LOGGER.atError()

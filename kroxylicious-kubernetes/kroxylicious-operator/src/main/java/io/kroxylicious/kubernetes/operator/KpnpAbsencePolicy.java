@@ -14,7 +14,7 @@ import java.util.Objects;
  *
  * <p>This is configured by the {@code KROXYLICIOUS_KPNP_ABSENT} environment variable.</p>
  */
-public enum KpnpAbsent {
+public enum KpnpAbsencePolicy {
 
     /** Generate an allow-all {@code NetworkPolicy} for every target of a proxy with no policy. */
     ALLOW_ALL("allow-all"),
@@ -27,7 +27,7 @@ public enum KpnpAbsent {
 
     private final String value;
 
-    KpnpAbsent(String value) {
+    KpnpAbsencePolicy(String value) {
         this.value = value;
     }
 
@@ -46,7 +46,7 @@ public enum KpnpAbsent {
      * @throws IllegalArgumentException if the value is not one of {@code allow-all},
      *         {@code deny-all} or {@code no-np}
      */
-    static KpnpAbsent fromValue(String value) {
+    static KpnpAbsencePolicy fromValue(String value) {
         Objects.requireNonNull(value);
         String trimmed = value.trim();
         return Arrays.stream(values())
