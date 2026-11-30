@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -47,7 +46,6 @@ public record VirtualCluster(@JsonProperty(required = true) String name,
                              @Nullable Duration drainTimeout) {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(VirtualCluster.class);
-    private static final Pattern DNS_LABEL_PATTERN = Pattern.compile("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", Pattern.CASE_INSENSITIVE);
     private static final Duration DEFAULT_DRAIN_TIMEOUT = Duration.ofSeconds(10);
 
     /**
@@ -60,7 +58,8 @@ public record VirtualCluster(@JsonProperty(required = true) String name,
         Objects.requireNonNull(name);
         if (!isDnsLabel(name)) {
             throw new IllegalConfigurationException(
-                    "Virtual cluster name '" + name + "' is invalid. It must be less than 64 characters long and match pattern " + DNS_LABEL_PATTERN.pattern()
+                    "Virtual cluster name '" + name + "' is invalid. It must be less than 64 characters long and match pattern "
+                            + BrokerAddressPatternUtils.DNS_LABEL_PATTERN.pattern()
                             + " (case insensitive)");
         }
         validateTargetExclusivity(name, targetCluster, target);
@@ -170,7 +169,7 @@ public record VirtualCluster(@JsonProperty(required = true) String name,
             return false;
         }
         else {
-            return DNS_LABEL_PATTERN.matcher(name).matches();
+            return BrokerAddressPatternUtils.DNS_LABEL_PATTERN.matcher(name).matches();
         }
     }
 

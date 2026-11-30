@@ -1,0 +1,8 @@
+title: "fix(runtime): validate that gateway bootstrap and broker addresses are valid hosts"
+type: fixed
+issues:
+  - 4323
+important_notes:
+  - "For `sniHostIdentifiesNode`, the configuration is now rejected if a gateway's `bootstrapAddress` or `advertisedBrokerAddressPattern` produces a host that is not a valid hostname (RFC 1123), IPv4 address or IPv6 address in square brackets, for example one ending with a dot or with a label longer than 63 characters. Previously these hosts were only partially checked. Such configurations must be changed to use valid hostnames."
+  - "For `portIdentifiesNode`, which did not check these hosts before, an invalid host is now logged as a warning, for example a host containing an underscore (such as the docker-compose service name `kafka_proxy`) or ending with a dot. A future release will reject these hosts, so change such configurations to use valid hostnames."
+  - "With OpenShift Routes, a gateway whose `advertisedBrokerAddressPattern` still contains `$(unresolvedRouteHost)` is now skipped with a warning, as was already done when the `bootstrapAddress` contained it. Previously this case failed the whole configuration."
