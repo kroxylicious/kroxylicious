@@ -9,7 +9,9 @@ package io.kroxylicious.testing.operator.assertj;
 import org.assertj.core.api.InstanceOfAssertFactory;
 
 import io.kroxylicious.kubernetes.api.common.Condition;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicyStatus;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyStatus;
+import io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxynetworkpolicystatus.KafkaProxyIngresses;
 import io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxystatus.Clusters;
 
 /**
@@ -49,6 +51,24 @@ public class AssertFactory {
      */
     public static InstanceOfAssertFactory<Clusters, ClusterAssert> cluster() {
         return new InstanceOfAssertFactory<>(Clusters.class, ClusterAssert::assertThat);
+    }
+
+    /**
+     * Returns a factory producing {@link KafkaProxyNetworkPolicyIngressAssert}.
+     *
+     * @return a factory producing {@link KafkaProxyNetworkPolicyIngressAssert}
+     */
+    public static InstanceOfAssertFactory<KafkaProxyIngresses, KafkaProxyNetworkPolicyIngressAssert> kafkaProxyNetworkPolicyIngress() {
+        return new InstanceOfAssertFactory<>(KafkaProxyIngresses.class, KafkaProxyNetworkPolicyIngressAssert::assertThat);
+    }
+
+    /**
+     * Returns a factory producing {@link KafkaProxyNetworkPolicyStatusAssert}.
+     *
+     * @return a factory producing {@link KafkaProxyNetworkPolicyStatusAssert}
+     */
+    public static InstanceOfAssertFactory<KafkaProxyNetworkPolicyStatus, KafkaProxyNetworkPolicyStatusAssert> kafkaProxyNetworkPolicyStatus() {
+        return new InstanceOfAssertFactory<>(KafkaProxyNetworkPolicyStatus.class, KafkaProxyNetworkPolicyStatusAssert::assertThat);
     }
 
 }

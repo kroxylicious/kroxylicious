@@ -56,6 +56,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressBuilder;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaService;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaServiceBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
@@ -554,6 +555,7 @@ class ResourcesUtilTest {
                 argumentSet("KafkaService", KafkaService.class, true),
                 argumentSet("VirtualKafkaCluster", VirtualKafkaCluster.class, true),
                 argumentSet("KafkaProxyIngress", KafkaProxyIngress.class, true),
+                argumentSet("KafkaProxyNetworkPolicy", KafkaProxyNetworkPolicy.class, true),
                 argumentSet("KafkaProxy", KafkaProxy.class, true),
                 argumentSet("Secret", Secret.class, false),
                 argumentSet("ConfigMap", ConfigMap.class, false),
