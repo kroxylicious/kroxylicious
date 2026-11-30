@@ -58,7 +58,7 @@ spec:
             - containerPort: 9190
               name: "management"
             - containerPort: 9291
-              name: "shared-sni"
+              name: "shared-sni-port"
           readinessProbe:
             failureThreshold: 3
             httpGet:

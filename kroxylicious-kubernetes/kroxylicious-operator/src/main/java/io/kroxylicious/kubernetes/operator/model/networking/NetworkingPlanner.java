@@ -57,10 +57,9 @@ public class NetworkingPlanner {
 
     static final int PROXY_PORT_START = 9292;
     private static final int SHARED_SNI_PORT = 9291;
-    // Kubernetes container port names must be no more than 15 characters (IETF RFC 6335)
-    private static final String SHARED_SNI_PORT_NAME = "shared-sni";
+    private static final String SHARED_SNI_PORT_NAME = "shared-sni-port";
     private static final int SHARED_SNI_PROXY_PROTOCOL_PORT = 9290;
-    private static final String SHARED_SNI_PROXY_PROTOCOL_PORT_NAME = "shared-sni-pp";
+    private static final String SHARED_SNI_PROXY_PROTOCOL_PORT_NAME = "shared-sni-proxy-protocol-port";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NetworkingPlanner.class);
 

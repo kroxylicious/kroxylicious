@@ -1,4 +1,0 @@
-title: "fix(runtime): stop dropping responses when a router completes off the event loop"
-type: fixed
-issues:
-  - 4913

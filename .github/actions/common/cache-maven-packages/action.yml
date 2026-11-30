@@ -35,12 +35,12 @@ runs:
       id: cache-key
       shell: bash
       run: |
-        restore_key="${{ runner.os }}-m2-$(date -u +%Y-%m)-"
-        echo "restore-key=${restore_key}" >> $GITHUB_OUTPUT
-        # Bump cache_version to force the warm step to re-run against existing caches (it is skipped on
-        # an exact key hit). Older caches still match restore-key, so the re-warm only fills the gaps.
-        cache_version="v2"
-        echo "key=${restore_key}${cache_version}-${{ hashFiles('**/pom.xml') }}" >> $GITHUB_OUTPUT
+        restore_key="${{ runner.os }}-m2-$(date -u +%Y-%m)"
+        echo "restore-key=${restore_key}-" >> $GITHUB_OUTPUT
+        # Include hash of this action file in cache key so changes to caching rules invalidate the cache
+        action_hash="${{ hashFiles('.github/actions/common/cache-maven-packages/action.yml') }}"
+        pom_hash="${{ hashFiles('**/pom.xml') }}"
+        echo "key=${restore_key}-${action_hash}-${pom_hash}" >> $GITHUB_OUTPUT
     - name: 'Restore Maven packages (read-only)'
       id: restore
       if: ${{ inputs.read-only == 'true' }}
@@ -63,3 +63,18 @@ runs:
         key: ${{ steps.cache-key.outputs.key }}
         restore-keys: |
           ${{ steps.cache-key.outputs.restore-key }}
+    - name: 'Clean cached Maven failures'
+      shell: bash
+      run: |
+        FAILURE_COUNT=$(find ~/.m2/repository -name "*.lastUpdated" 2>/dev/null | wc -l)
+        
+        if [ "${FAILURE_COUNT}" -gt 0 ]; then
+          echo "::warning::Found ${FAILURE_COUNT} cached Maven download failures - cleaning to allow retry"
+          echo "All failed artifacts being removed:"
+          find ~/.m2/repository -name "*.lastUpdated" -print 2>/dev/null
+          
+          find ~/.m2/repository -name "*.lastUpdated" -delete 2>/dev/null || true
+          echo "✓ Cleaned ${FAILURE_COUNT} .lastUpdated files"
+        else
+          echo "✓ No cached failures found - cache is clean"
+        fi

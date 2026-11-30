@@ -67,7 +67,7 @@
         <netty.kqueue.architecture>osx-x86_64</netty.kqueue.architecture>
         <assertj-core.version>3.27.7</assertj-core.version>
         <mockito.version>5.24.0</mockito.version>
-        <micrometer.version>1.17.2</micrometer.version>
+        <micrometer.version>1.18.0</micrometer.version>
         <slf4j.version>2.0.20</slf4j.version>
         <sundr-builder-annotations.version>0.400.1</sundr-builder-annotations.version>
         <spotbugs-annotations.version>4.10.5</spotbugs-annotations.version>
@@ -105,7 +105,7 @@
         <json-unit-assertj.version>6.4.0</json-unit-assertj.version>
 
         <!-- Error Prone -->
-        <errorprone.version>2.53.0</errorprone.version>
+        <errorprone.version>2.52.0</errorprone.version>
         <errorprone.skip>false</errorprone.skip>
 
         <central.publishing.skip>false</central.publishing.skip>
@@ -1089,7 +1089,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-help-plugin</artifactId>
-                    <version>3.6.0</version>
+                    <version>3.5.2</version>
                 </plugin>
                 <plugin>
                     <groupId>org.sonarsource.scanner.maven</groupId>
