@@ -41,13 +41,13 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressBuilder;
 import io.kroxylicious.systemtests.installation.kroxylicious.CertManager;
 import io.kroxylicious.systemtests.installation.kroxylicious.KroxyliciousOperator;
 import io.kroxylicious.systemtests.steps.KroxyliciousSteps;
-import io.kroxylicious.systemtests.templates.strimzi.KafkaNodePoolTemplates;
-import io.kroxylicious.systemtests.templates.strimzi.KafkaTemplates;
 import io.kroxylicious.systemtests.templates.kroxylicious.KroxyliciousFilterTemplates;
 import io.kroxylicious.systemtests.templates.kroxylicious.KroxyliciousKafkaClusterRefTemplates;
 import io.kroxylicious.systemtests.templates.kroxylicious.KroxyliciousKafkaProxyIngressTemplates;
 import io.kroxylicious.systemtests.templates.kroxylicious.KroxyliciousKafkaProxyTemplates;
 import io.kroxylicious.systemtests.templates.kroxylicious.KroxyliciousVirtualKafkaClusterTemplates;
+import io.kroxylicious.systemtests.templates.strimzi.KafkaNodePoolTemplates;
+import io.kroxylicious.systemtests.templates.strimzi.KafkaTemplates;
 import io.kroxylicious.systemtests.utils.DeploymentUtils;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -151,14 +151,14 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
                 .virtualKafkaClusterWithFilterCR(CLUSTER_NAME, Constants.KROXYLICIOUS_INGRESS_LOAD_BALANCER,
                         List.of(PROTOCOL_LOGGER_FILTER_NAME))
                 .editSpec()
-                    .editIngress(0)
-                        .withNewTls()
-                            .withNewCertificateRef()
-                                .withName(CERT_SECRET_NAME)
-                                .withKind("Secret")
-                            .endCertificateRef()
-                        .endTls()
-                    .endIngress()
+                .editIngress(0)
+                .withNewTls()
+                .withNewCertificateRef()
+                .withName(CERT_SECRET_NAME)
+                .withKind("Secret")
+                .endCertificateRef()
+                .endTls()
+                .endIngress()
                 .endSpec();
 
         resourceManager.createOrUpdateResourceFromBuilderWithWait(
@@ -186,8 +186,8 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
                 .withName(CERT_SECRET_NAME)
                 .edit(cert -> new CertificateBuilder(cert)
                         .editSpec()
-                            .withCommonName(nipIoBase)
-                            .withDnsNames(nipIoBase, "*." + nipIoBase)
+                        .withCommonName(nipIoBase)
+                        .withDnsNames(nipIoBase, "*." + nipIoBase)
                         .endSpec()
                         .build());
 
@@ -214,10 +214,10 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
                 .withName(Constants.KROXYLICIOUS_INGRESS_LOAD_BALANCER)
                 .edit(ignored -> new KafkaProxyIngressBuilder(freshIngress)
                         .editSpec()
-                            .editLoadBalancer()
-                                .withBootstrapAddress(nipIoBase)
-                                .withAdvertisedBrokerAddressPattern("broker-$(nodeId)." + nipIoBase)
-                            .endLoadBalancer()
+                        .editLoadBalancer()
+                        .withBootstrapAddress(nipIoBase)
+                        .withAdvertisedBrokerAddressPattern("broker-$(nodeId)." + nipIoBase)
+                        .endLoadBalancer()
                         .endSpec()
                         .build());
 
@@ -299,11 +299,11 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
 
         Deployment modified = new DeploymentBuilder(current)
                 .editSpec().editTemplate().editSpec().editFirstContainer()
-                    .addAllToEnv(List.of(
-                            new EnvVarBuilder()
-                                    .withName("KROXYLICIOUS_LOG_FORMAT").withValue("json").build(),
-                            new EnvVarBuilder()
-                                    .withName("KROXYLICIOUS_APP_LOG_LEVEL").withValue("DEBUG").build()))
+                .addAllToEnv(List.of(
+                        new EnvVarBuilder()
+                                .withName("KROXYLICIOUS_LOG_FORMAT").withValue("json").build(),
+                        new EnvVarBuilder()
+                                .withName("KROXYLICIOUS_APP_LOG_LEVEL").withValue("DEBUG").build()))
                 .endContainer().endSpec().endTemplate().endSpec()
                 .build();
 
