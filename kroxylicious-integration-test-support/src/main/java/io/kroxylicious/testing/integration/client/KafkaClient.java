@@ -220,6 +220,29 @@ public final class KafkaClient implements AutoCloseable {
         }
     }
 
+    /**
+     * TEMPORARY diagnostic accessor for the PROXY protocol flake investigation.
+     *
+     * @return a human-readable snapshot of the client channel and outstanding correlations
+     */
+    public String diagnostics() {
+        var candidate = connected.get();
+        if (candidate == null) {
+            return "channel=not-requested";
+        }
+        if (candidate.isCompletedExceptionally()) {
+            return "channel=connect-failed";
+        }
+        if (!candidate.isDone()) {
+            return "channel=connecting";
+        }
+        var ch = candidate.join();
+        return "channel=active:" + ch.isActive()
+                + ",open:" + ch.isOpen()
+                + ",writable:" + ch.isWritable()
+                + ",outstandingCorrelations:" + correlationManager.pendingCount();
+    }
+
     private CompletableFuture<Channel> ensureChannel(CorrelationManager correlationManager) {
         var candidate = new CompletableFuture<Channel>();
 
