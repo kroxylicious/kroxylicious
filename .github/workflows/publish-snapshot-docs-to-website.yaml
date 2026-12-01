@@ -67,6 +67,9 @@ jobs:
       - name: Setup Java
         uses: $/.github/actions/common/setup-java
 
+      - name: 'Configure Maven offline releases'
+        uses: $/.github/actions/common/configure-maven-artifact-cache
+
       - name: Build and install BOM
         run: mvn clean install --projects :kroxylicious-bom
         working-directory: kroxylicious
