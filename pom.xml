@@ -366,11 +366,25 @@
                 <groupId>io.apicurio</groupId>
                 <artifactId>apicurio-registry-schema-validation-protobuf</artifactId>
                 <version>${apicurio-registry.version}</version>
+                <!-- Stop Apicurio contributing jsr305 annotations to the runtime classpath -->
+                <exclusions>
+                    <exclusion>
+                        <groupId>com.google.code.findbugs</groupId>
+                        <artifactId>jsr305</artifactId>
+                    </exclusion>
+                </exclusions>
             </dependency>
             <dependency>
                 <groupId>io.apicurio</groupId>
                 <artifactId>apicurio-registry-protobuf-schema-utilities</artifactId>
                 <version>${apicurio-registry.version}</version>
+                <!-- Stop Apicurio contributing Jetbrains annotations to the runtime classpath -->
+                <exclusions>
+                    <exclusion>
+                        <groupId>org.jetbrains</groupId>
+                        <artifactId>annotations</artifactId>
+                    </exclusion>
+                </exclusions>
             </dependency>
             <dependency>
                 <groupId>org.apache.avro</groupId>
