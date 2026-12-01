@@ -66,7 +66,13 @@ runs:
     - name: 'Clean cached Maven failures'
       shell: bash
       run: |
-        FAILURE_COUNT=$(find ~/.m2/repository -name "*.lastUpdated" 2>/dev/null | wc -l)
+        # On a cache miss ~/.m2/repository does not exist; find would exit non-zero and,
+        # with bash's default -e -o pipefail, abort the step (and the job) before anything is cached.
+        if [ ! -d ~/.m2/repository ]; then
+          echo "✓ No Maven repository restored - nothing to clean"
+          exit 0
+        fi
+        FAILURE_COUNT=$(find ~/.m2/repository -name "*.lastUpdated" | wc -l)
         
         if [ "${FAILURE_COUNT}" -gt 0 ]; then
           echo "::warning::Found ${FAILURE_COUNT} cached Maven download failures - cleaning to allow retry"
