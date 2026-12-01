@@ -107,6 +107,7 @@ class ProxyProtocolFlakeDiagnosticsIT {
         return IntStream.rangeClosed(1, ITERATIONS).boxed();
     }
 
+    @SuppressWarnings("checkstyle:RegexpSinglelineJava") // progress line for CI logs
     @ParameterizedTest(name = "iteration {0}")
     @MethodSource("iterations")
     void repeatProxyProtocolScenarios(int iteration) {
