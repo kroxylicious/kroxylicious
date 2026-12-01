@@ -18,7 +18,7 @@ name: Run Tests For Main Branch
 
 on:
   push:
-    branches: [ main, 'release/**' ]
+    branches: [ main, 'release/**', 'epic/**' ]
 
 jobs:
   build_artifacts:
@@ -63,7 +63,6 @@ jobs:
               - '!kroxylicious-docs**/**'
               - '!kroxylicious-integration-test**/**'
               - '!kroxylicious-*benchmarks/**'
-              - '!kroxylicious-test-images/**'
               - '!kroxylicious-wire-fidelity-tests/**'
 
   system_tests:
