@@ -80,6 +80,7 @@ jobs:
           repository: ${{ github.event.workflow_run.head_repository.full_name }}
           ref: ${{ steps.set_branch_name.outputs.sanitized_head_ref }}
           fetch-depth: 0
+          persist-credentials: false
           allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout] runs only after Lint Pull Request succeeds
       - name: Checkout base branch
         if: steps.sonar_secret.outputs.set == 'true' && github.event.workflow_run.event != 'merge_group'
