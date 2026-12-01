@@ -18,7 +18,7 @@ name: "Unit Test All"
 
 on:
   push:
-    branches: [ main, 'release/**' ]
+    branches: [ main, 'release/**', 'epic/**' ]
   pull_request:
     types: [ opened, synchronize, reopened ]
   merge_group:
@@ -43,7 +43,7 @@ jobs:
             version: '25'
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -61,6 +61,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
       - name: Setup Java
@@ -88,8 +89,11 @@ jobs:
         # jobs in this workflow use (e.g. rewrite-maven-plugin via validate-tree). The module-group
         # profiles (proxy-core, runtime-plugins, supplementary, kubernetes-management) are omitted: they're
         # redundant with build-the-world, which is already active by default here.
+        # Uses the default (depth-first) dependency collector: the breadth-first one ("bf") skips POMs of
+        # versions that lose conflict resolution, but Maven core still reads them when resolving plugins
+        # (e.g. docker-maven-plugin), so builds fell back to Maven Central and failed when it was slow.
         run: >
-          mvn dependency:go-offline dependency:resolve-plugins -DexcludeArtifactIds=lifecycle-mapping -Daether.dependencyCollector.impl=bf -q
+          mvn dependency:go-offline dependency:resolve-plugins -DexcludeArtifactIds=lifecycle-mapping -q
           -P ci
           -P debug
           -P dist
@@ -161,11 +165,13 @@ jobs:
       reference_release_unpublished: ${{ steps.japicmp.outputs.reference_release_unpublished }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
       - name: 'Check out repository'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Setup Java
         uses: ./.github/actions/common/setup-java
       - name: 'Cache Maven packages'
@@ -193,11 +199,13 @@ jobs:
       arches: ${{ steps.arches.outputs.arches }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
       - name: 'Check out repository'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: 'Select architectures'
         id: arches
         env:
@@ -264,7 +272,8 @@ jobs:
     needs: [ compute_pom_version, select_architectures ]
     uses: ./.github/workflows/build-kroxylicious-container-images.yaml
     with:
-      push-images: ${{ github.event_name == 'push' }}
+      # epic/** branches build the images as validation but never publish them.
+      push-images: ${{ github.event_name == 'push' && !startsWith(github.ref_name, 'epic/') }}
       arches: ${{ needs.select_architectures.outputs.arches }}
       additional-tags: ${{ github.event_name == 'push' && needs.compute_pom_version.outputs.version || '' }}
     secrets:
@@ -277,7 +286,7 @@ jobs:
     if: failure() && github.event_name == 'push'
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
       - name: 'Test for Slack secret'

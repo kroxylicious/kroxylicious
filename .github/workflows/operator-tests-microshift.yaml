@@ -59,7 +59,7 @@ jobs:
       pull-secret-check: ${{ steps.pull-check.outputs.pullsecret }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -80,15 +80,16 @@ jobs:
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
       - name: 'Test for Slack secret'
+        id: slack_secret
         env:
           KROXYLICIOUS_SLACK_WEBHOOK: ${{ secrets.KROXYLICIOUS_SLACK_WEBHOOK }}
         run: |
-          echo "SLACK_WEBHOOK_SET=$(test ${KROXYLICIOUS_SLACK_WEBHOOK} && echo true)" >> $GITHUB_ENV
+          echo "slack_webhook_set=$(test ${KROXYLICIOUS_SLACK_WEBHOOK} && echo true)" >> "$GITHUB_OUTPUT"
 
       - name: 'Install podman'
         run: |
@@ -102,7 +103,8 @@ jobs:
           # workflow_run triggers run with the base repo's token and secrets, so checking out
           # fork code carries risk. The mitigation here is requiring maintainer approval before
           # this workflow runs for contributions from new contributors.
-          allow-unsafe-pr-checkout: true
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout] mitigated, see comment above
 
       - name: Setup Java
         uses: ./.github/actions/common/setup-java
@@ -139,6 +141,7 @@ jobs:
           kubectl version
 
       - name: 'Build Kroxylicious Operand Container Images'
+        id: build_operand
         run: |
           eval "$(crc podman-env --root)"
 
@@ -157,10 +160,13 @@ jobs:
               -Dio.kroxylicious.proxy.image.name=${KROXYLICIOUS_IMAGE} \
               install
 
-          # This ensures that the tests will use the built operand.
-          echo "KROXYLICIOUS_IMAGE=${KROXYLICIOUS_IMAGE}" >> "${GITHUB_ENV}"
+          echo "kroxylicious_image=${KROXYLICIOUS_IMAGE}" >> "${GITHUB_OUTPUT}"
 
       - name: Run operator integration tests
+        env:
+          # This ensures that the tests will use the built operand.
+          KROXYLICIOUS_IMAGE: ${{ steps.build_operand.outputs.kroxylicious_image }}
+          ADDITIONAL_MAVEN_ARGUMENTS: ${{ github.event.inputs.additionalMavenArguments }}
         run: |
           eval "$(crc podman-env --root)"
 
@@ -169,7 +175,7 @@ jobs:
             --activate-profiles '!qa' \
             -Derrorprone.skip=true \
             -Dmaven.javadoc.skip=true \
-            ${{ github.event.inputs.additionalMavenArguments }} \
+            ${ADDITIONAL_MAVEN_ARGUMENTS} \
             verify
 
       - name: Upload Maven surefire / failsafe reports
@@ -183,7 +189,7 @@ jobs:
           retention-days: 7
 
       - name: Slack Notification on Failure
-        if: failure() && env.SLACK_WEBHOOK_SET == 'true' && github.event_name == 'push'
+        if: failure() && steps.slack_secret.outputs.slack_webhook_set == 'true' && github.event_name == 'push'
         uses: ./.github/actions/common/slack-notification
         with:
           slackWebhook: ${{ secrets.KROXYLICIOUS_SLACK_WEBHOOK }}

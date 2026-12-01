@@ -51,7 +51,7 @@
         <jackson.version>2.22.4</jackson.version>
         <re2j.version>1.8</re2j.version>
         <junit.version>5.14.4</junit.version>
-        <zstd-jni.version>1.5.7-26</zstd-jni.version>
+        <zstd-jni.version>1.6.0-1</zstd-jni.version>
         <kafka.version>4.3.2</kafka.version>
         <kafka.message-spec.version>4.3.2</kafka.message-spec.version>
         <lz4-java.version>1.14.1</lz4-java.version>
@@ -61,20 +61,20 @@
         <caffeine.version>3.3.1</caffeine.version>
         <argparse4j.version>0.7.0</argparse4j.version>
         <picocli.version>4.7.7</picocli.version>
-        <netty.version>4.2.20.Final</netty.version>
+        <netty.version>4.2.21.Final</netty.version>
         <netty.epoll.architecture>linux-x86_64</netty.epoll.architecture>
         <netty.io_uring.architecture>linux-x86_64</netty.io_uring.architecture>
         <netty.kqueue.architecture>osx-x86_64</netty.kqueue.architecture>
         <assertj-core.version>3.27.7</assertj-core.version>
         <mockito.version>5.24.0</mockito.version>
-        <micrometer.version>1.17.2</micrometer.version>
+        <micrometer.version>1.18.0</micrometer.version>
         <slf4j.version>2.0.20</slf4j.version>
         <sundr-builder-annotations.version>0.400.1</sundr-builder-annotations.version>
         <spotbugs-annotations.version>4.10.5</spotbugs-annotations.version>
         <zjsonpatch.version>0.4.16</zjsonpatch.version>
         <moby-names-generator.version>20.10.1-r0</moby-names-generator.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
-        <apicurio-registry.version>3.3.4</apicurio-registry.version>
+        <apicurio-registry.version>3.3.5</apicurio-registry.version>
         <avro.version>1.12.2</avro.version>
         <protobuf-java.version>4.36.2</protobuf-java.version>
         <jose4j.version>0.9.7</jose4j.version>
@@ -105,13 +105,14 @@
         <json-unit-assertj.version>6.4.0</json-unit-assertj.version>
 
         <!-- Error Prone -->
-        <errorprone.version>2.52.0</errorprone.version>
+        <errorprone.version>2.53.0</errorprone.version>
         <errorprone.skip>false</errorprone.skip>
 
         <central.publishing.skip>false</central.publishing.skip>
         <maven.javadoc.skip>${central.publishing.skip}</maven.javadoc.skip>
         <maven.source.skip>${central.publishing.skip}</maven.source.skip>
         <rewrite-maven-plugin.version>6.46.1</rewrite-maven-plugin.version>
+        <docker-maven-plugin.version>0.49.0</docker-maven-plugin.version>
     </properties>
 
     <name>Parent POM</name>
@@ -1044,13 +1045,13 @@
                 <plugin>
                     <groupId>com.github.siom79.japicmp</groupId>
                     <artifactId>japicmp-maven-plugin</artifactId>
-                    <version>0.26.5</version>
+                    <version>0.27.0</version>
                 </plugin>
 
                 <plugin>
                     <groupId>io.fabric8</groupId>
                     <artifactId>docker-maven-plugin</artifactId>
-                    <version>0.49.0</version>
+                    <version>${docker-maven-plugin.version}</version>
                 </plugin>
 
                 <plugin>
@@ -1088,7 +1089,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-help-plugin</artifactId>
-                    <version>3.5.2</version>
+                    <version>3.6.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.sonarsource.scanner.maven</groupId>
@@ -1810,7 +1811,6 @@
             </activation>
             <modules>
                 <module>kroxylicious-integration-tests</module>
-                <module>kroxylicious-test-images</module>
                 <module>kroxylicious-systemtests/kroxylicious-systemtest-api</module>
                 <module>kroxylicious-systemtests</module>
                 <module>kroxylicious-docs-tests</module>
