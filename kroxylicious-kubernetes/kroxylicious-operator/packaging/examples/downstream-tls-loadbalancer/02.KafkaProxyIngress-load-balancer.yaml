@@ -14,5 +14,6 @@ spec:
   proxyRef:
     name: simple
   loadBalancer:
+    # placeholder IP, replaced with the real LoadBalancer IP once assigned (see README)
     bootstrapAddress: "my-cluster.192.168.1.100.nip.io"
     advertisedBrokerAddressPattern: "broker-$(nodeId).my-cluster.192.168.1.100.nip.io"

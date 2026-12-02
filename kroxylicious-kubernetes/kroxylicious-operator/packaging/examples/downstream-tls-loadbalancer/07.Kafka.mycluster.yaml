@@ -27,7 +27,3 @@ spec:
       transaction.state.log.min.isr: 1
       default.replication.factor: 1
       min.insync.replicas: 1
-  zookeeper:
-    replicas: 1
-    storage:
-      type: ephemeral

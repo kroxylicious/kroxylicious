@@ -6,34 +6,42 @@ This is a minimal example that demonstrates:
 - Proxy deployment with LoadBalancer network exposure
 - TLS termination on the downstream connection (client to proxy)
 - A single backend Kafka cluster (provided by [Strimzi](https://strimzi.io/))
-- Self-signed certificate management via [cert-manager](https://cert-manager.io/)
+- Self-signed certificate (provided by [cert-manager](https://cert-manager.io/))
+
+### A note on DNS (nip.io)
+
+Kafka clients need a distinct resolvable address per broker plus bootstrap. Rather than requiring real DNS records, this example uses [nip.io](https://nip.io/), which resolves any `<anything>.<ip>.nip.io` to `<ip>` for free. Since the `LoadBalancer` IP isn't known until Kubernetes assigns it, the manifests are applied first, then the certificate and ingress are patched with the real IP (see [Configuring DNS (nip.io)](#configuring-dns-nipio)).
 
 ## Prerequisites
 
 Before applying this example, you must have:
 
 1. **kubectl** installed and configured
-2. **cert-manager** deployed in your cluster:
+2. **yq** (v4, [mikefarah/yq](https://github.com/mikefarah/yq)) installed
+3. **cert-manager** deployed:
    ```shell
    kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.17.2/cert-manager.yaml
    kubectl wait deployment/cert-manager-webhook --for=condition=Available=True --timeout=300s -n cert-manager
    ```
-3. **Strimzi** deployed and watching the `kafka` namespace:
+4. **Strimzi** deployed and watching the `kafka` namespace:
    ```shell
    kubectl create namespace kafka
    kubectl create -f 'https://strimzi.io/install/latest?namespace=kafka' -n kafka
+   kubectl wait deployment/strimzi-cluster-operator --for=condition=Available=True --timeout=300s -n kafka
    ```
    See [Strimzi Quickstart](https://strimzi.io/quickstarts/) for more details.
 
-4. **Kroxylicious Operator** deployed directly from manifests (not via OLM):
-   - Download the operator manifests from the [latest release](https://github.com/kroxylicious/kroxylicious/releases)
-   - Apply with: `kubectl apply -f kroxylicious-operator-manifests.yaml`
+5. **Kroxylicious Operator** deployed (replacing `version` with a release number)
+   ```shell
+   kubectl apply -f https://github.com/kroxylicious/kroxylicious/releases/download/v<version>/kroxylicious-operator-<version>-install.yaml
+   kubectl wait deployment/kroxylicious-operator --for=condition=Available=True --timeout=300s -n kroxylicious-operator
+   ```
 
 ## Applying the Example
 
 1. Navigate to this directory:
    ```shell
-   cd kroxylicious-kubernetes/kroxylicious-operator/packaging/examples/downstream-lb
+   cd ./downstream-tls-loadbalancer
    ```
 
 2. Apply all manifests:
@@ -41,14 +49,19 @@ Before applying this example, you must have:
    kubectl apply -f .
    ```
 
-3. Wait for the LoadBalancer service to be assigned an external IP/hostname:
+3. Wait for the Kafka cluster to become ready:
+   ```shell
+   kubectl wait --for=condition=Ready kafka/my-cluster -n kafka --timeout=300s
+   ```
+
+4. Wait for the proxy instance  to become ready:
    ```shell
    kubectl wait --for=condition=Ready kafkaproxy/simple -n my-proxy --timeout=600s
    ```
 
-   Monitor the LoadBalancer service:
+   Wait for the LoadBalancer service to be assigned an external IP/hostname:
    ```shell
-   kubectl get service load-balancer -n my-proxy --watch
+   kubectl wait --for=jsonpath='{.status.loadBalancer.ingress}' service/load-balancer -n my-proxy --timeout=300s
    ```
 
 ## Configuring DNS (nip.io)
@@ -86,10 +99,18 @@ echo "LoadBalancer IP: ${IP}"
 Once you have the IP, update the nip.io addresses in the manifests:
 
 ```shell
-# Update the certificate and ingress with the LoadBalancer IP
-sed -Ei "s/([0-9]{1,3}\.){3}[0-9]{1,3}\.nip\.io/${IP}.nip.io/g" \
-  05.Certificate.server-certificate.yaml \
-  02.KafkaProxyIngress-load-balancer.yaml
+# Update the certificate with the LoadBalancer IP
+IP=${IP} yq e -i '
+  .spec.commonName = "my-cluster." + env(IP) + ".nip.io" |
+  .spec.dnsNames[0] = "*." + env(IP) + ".nip.io" |
+  .spec.dnsNames[1] = "*.my-cluster." + env(IP) + ".nip.io"
+' 05.Certificate.server-certificate.yaml
+
+# Update the ingress with the LoadBalancer IP
+IP=${IP} yq e -i '
+  .spec.loadBalancer.bootstrapAddress = "my-cluster." + env(IP) + ".nip.io" |
+  .spec.loadBalancer.advertisedBrokerAddressPattern = "broker-$(nodeId).my-cluster." + env(IP) + ".nip.io"
+' 02.KafkaProxyIngress-load-balancer.yaml
 
 # Apply the updated manifests
 kubectl apply -f 05.Certificate.server-certificate.yaml
@@ -129,24 +150,30 @@ kafka-console-consumer.sh \
   --consumer-property ssl.truststore.certificates="${CA}"
 ```
 
-## Architecture
-
-This example deploys:
-
-1. **Backend Kafka Cluster**: A single-node Kafka cluster managed by Strimzi in the `kafka` namespace
-2. **Kroxylicious Proxy**: A proxy deployment in the `my-proxy` namespace
-3. **LoadBalancer Service**: Exposes the proxy to external clients with an assigned IP
-4. **VirtualKafkaCluster**: Maps the proxy ingress to the backend Kafka cluster with TLS
-5. **Self-signed Certificate**: Generated by cert-manager for downstream TLS
-
-The client connects to the LoadBalancer IP address (via nip.io DNS), and the proxy forwards traffic to the backend Kafka cluster.
-
 ## Cleanup
+
+### Removing the Example
 
 To remove all resources created by this example:
 
 ```shell
-kubectl delete namespace my-proxy kafka
+kubectl delete -f .
 ```
 
-This will delete all resources in both namespaces, including the proxy, ingress, and backend Kafka cluster.
+This will delete all resources applied in the [Applying the Example](#applying-the-example) step, including the namespaces, proxy, ingress, and backend Kafka cluster.
+
+### Removing the Prerequisites
+
+To also remove the cluster-wide prerequisites installed earlier, reverse each step:
+
+```shell
+# Kroxylicious Operator
+kubectl delete -f https://github.com/kroxylicious/kroxylicious/releases/download/v<version>/kroxylicious-operator-<version>-install.yaml
+
+# Strimzi (the `kafka` namespace was already removed in the previous step, so
+# ignore not-found errors for the namespaced resources it also declares)
+kubectl delete --ignore-not-found=true -f 'https://strimzi.io/install/latest?namespace=kafka' -n kafka
+
+# cert-manager
+kubectl delete -f https://github.com/cert-manager/cert-manager/releases/download/v1.17.2/cert-manager.yaml
+```

@@ -11,6 +11,7 @@ metadata:
   name: server-certificate
   namespace: my-proxy
 spec:
+  # placeholder IP, replaced with the real LoadBalancer IP once assigned (see README)
   commonName: "my-cluster.192.168.1.100.nip.io"
   secretName: server-certificate
   privateKey:
@@ -19,6 +20,7 @@ spec:
     size: 4096
   dnsNames:
     - "*.192.168.1.100.nip.io"
+    - "*.my-cluster.192.168.1.100.nip.io"
   usages:
     - server auth
   issuerRef:
