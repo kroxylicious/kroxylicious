@@ -67,6 +67,9 @@ jobs:
       - name: Setup Java
         uses: $/.github/actions/common/setup-java
 
+      - name: 'Configure Maven offline releases'
+        uses: $/.github/actions/common/configure-maven-artifact-cache
+
       - name: Resolve version and whether to build
         id: resolve
         env:
@@ -124,6 +127,9 @@ jobs:
 
       - name: Setup Java
         uses: $/.github/actions/common/setup-java
+
+      - name: 'Configure Maven offline releases'
+        uses: $/.github/actions/common/configure-maven-artifact-cache
 
       # Run from an empty directory so Maven doesn't try to load the project's pom. Maven only warns
       # about checksum mismatches by default; --strict-checksums makes them fail the build.
