@@ -63,11 +63,6 @@ rules:
       - stage_release.yaml
       - system-tests-merge.yaml
       - system-tests-pr.yaml
-  dangerous-triggers:
-    ignore:
-      - operator-tests-microshift.yaml
-      - robot-command-dispatcher.yaml
-      - sonar.yaml
   cache-poisoning:
     ignore:
       - kubernetes-modules-maven.yaml
