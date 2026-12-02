@@ -102,7 +102,7 @@ jobs:
         if: github.event.workflow_run.event != 'merge_group'
         uses: ./.github/actions/common/cache-maven-packages
       - name: 'Configure Maven offline releases'
-        if: github.event.workflow_run.event != 'merge_group'
+        if: github.event.workflow_run.event != 'merge_group' && hashFiles('.github/actions/common/configure-maven-artifact-cache/action.yml') != ''
         id: configure-maven-artifact-cache
         uses: ./.github/actions/common/configure-maven-artifact-cache
       - name: Cache SonarCloud packages
