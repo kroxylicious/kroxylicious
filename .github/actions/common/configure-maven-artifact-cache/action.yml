@@ -24,12 +24,18 @@ description: "Prefer the Google Maven Central mirror, falling back to Maven Cent
 # which triggers HTTP 429 rate-limit errors against Maven Central when many jobs run
 # simultaneously.
 #
-# Overriding the "central" repository/pluginRepository (by id) to Google's GCS mirror
-# (https://storage-download.googleapis.com/maven-central/index.html, Americas bucket) moves that
-# traffic off Maven Central entirely. A second repository/pluginRepository, "central-fallback",
-# points at Maven Central itself: Maven tries remote repositories for an artifact in declaration
-# order and only fails once all of them do, so a Google mirror outage or missing artifact falls
-# through to Maven Central rather than failing the build.
+# A mirror redirects every central or sonatype-maven-org repository request to Google's GCS
+# mirror (https://storage-download.googleapis.com/maven-central/index.html, Americas bucket).
+# We specifically target those repository ids to avoid overriding third-party repositories
+# and snapshot repositories, which we use infrequently for testing things like kafka upgrades.
+# We use a mirror rather than just adding repositories because maven's deep dependency resolution
+# can decide to use a pom-defined central, or super-pom defined central url in some circumstances
+# and the mirror forces it back to the google cache.
+#
+# We also include an google-maven-central repository, as this will ensure it is the first repository
+# checked, plus a central-fallback repository that is not targeted by the mirror config. This is
+# because the google mirror is behind maven central and we would prefer to fallback to central
+# than fail.
 #
 # Setting updatePolicy=never on both tells Maven to trust whatever is in the local cache without
 # re-verifying against either remote, eliminating the unnecessary network traffic and the 429s it
@@ -53,12 +59,19 @@ runs:
         <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                   xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+          <mirrors>
+            <mirror>
+              <id>google-maven-central</id>
+              <mirrorOf>central,sonatype-maven-org</mirrorOf>
+              <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+            </mirror>
+          </mirrors>
           <profiles>
             <profile>
               <id>ci-offline-releases</id>
               <repositories>
                 <repository>
-                  <id>central</id>
+                  <id>google-maven-central</id>
                   <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
                   <releases>
                     <enabled>true</enabled>
@@ -82,7 +95,7 @@ runs:
               </repositories>
               <pluginRepositories>
                 <pluginRepository>
-                  <id>central</id>
+                  <id>google-maven-central</id>
                   <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
                   <releases>
                     <enabled>true</enabled>
