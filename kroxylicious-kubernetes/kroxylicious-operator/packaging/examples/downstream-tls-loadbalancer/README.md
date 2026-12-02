@@ -132,7 +132,7 @@ Once everything is deployed and configured, you can test connectivity to the pro
 BOOTSTRAP="my-cluster.${IP}.nip.io:9083"
 
 # Extract the CA certificate from the proxy's secret
-CA=$(kubectl get secret -n my-proxy server-certificate -o json | jq -r ".data.\"ca.crt\" | @base64d")
+CA=$(kubectl get secret -n my-proxy server-certificate -o jsonpath='{.data.ca\.crt}' | base64 -d)
 
 # Produce a message
 echo "Hello from Kroxylicious!" | kafka-console-producer.sh \
