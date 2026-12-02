@@ -95,9 +95,9 @@ jobs:
         env:
           KROXYLICIOUS_VERSION: ${{ steps.versions.outputs.project-version }}
         run: |
-          # kroxylicious-api does not override finalName, so it is the Maven default ${artifactId}-${version}
+          KROXYLICIOUS_API_FINAL_NAME="$(mvn --batch-mode --quiet --projects kroxylicious-api help:evaluate -Dexpression=project.build.finalName -DforceStdout)"
           python3 scripts/validate_jar_manifests.py \
-            "kroxylicious-api/target/kroxylicious-api-${KROXYLICIOUS_VERSION}.jar" \
+            "kroxylicious-api/target/${KROXYLICIOUS_API_FINAL_NAME}.jar" \
             --expected-version="$KROXYLICIOUS_VERSION" \
             --expected-title="Kroxylicious API" \
             --expected-vendor="Kroxylicious"
