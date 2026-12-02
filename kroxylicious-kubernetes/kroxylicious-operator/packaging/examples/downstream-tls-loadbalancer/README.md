@@ -108,16 +108,16 @@ IP=${IP} yq e -i '
 
 # Update the ingress with the LoadBalancer IP
 IP=${IP} yq e -i '
-  .spec.loadBalancer.bootstrapAddress = "my-cluster." + env(IP) + ".nip.io" |
-  .spec.loadBalancer.advertisedBrokerAddressPattern = "broker-$(nodeId).my-cluster." + env(IP) + ".nip.io"
+  .spec.loadBalancer.bootstrapAddress = "$(virtualClusterName)." + env(IP) + ".nip.io" |
+  .spec.loadBalancer.advertisedBrokerAddressPattern = "broker-$(nodeId).$(virtualClusterName)." + env(IP) + ".nip.io"
 ' 02.KafkaProxyIngress-load-balancer.yaml
 
 # Apply the updated manifests
 kubectl apply -f 05.Certificate.server-certificate.yaml
 kubectl apply -f 02.KafkaProxyIngress-load-balancer.yaml
 
-# Wait for the VirtualKafkaCluster to be reconciled
-kubectl wait --for=condition=Ready virtualkafkacluster/my-cluster -n my-proxy --timeout=300s
+# Wait for the proxy to pick up the new certificate and ingress configuration
+kubectl wait --for=condition=Ready kafkaproxy/simple -n my-proxy --timeout=600s
 ```
 
 ## Testing the Setup
@@ -125,8 +125,9 @@ kubectl wait --for=condition=Ready virtualkafkacluster/my-cluster -n my-proxy --
 Once everything is deployed and configured, you can test connectivity to the proxy:
 
 ```shell
-# Get the LoadBalancer IP again
-IP=$(kubectl get service load-balancer -n my-proxy -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+# Reuse the ${IP} set earlier in "Updating DNS Names" -- the certificate and ingress
+# were pinned to that specific address, and a fresh lookup could return a different
+# IP if your LoadBalancer's DNS round-robins across several.
 BOOTSTRAP="my-cluster.${IP}.nip.io:9083"
 
 # Extract the CA certificate from the proxy's secret
@@ -136,18 +137,18 @@ CA=$(kubectl get secret -n my-proxy server-certificate -o json | jq -r ".data.\"
 echo "Hello from Kroxylicious!" | kafka-console-producer.sh \
   --bootstrap-server ${BOOTSTRAP} \
   --topic my-topic \
-  --producer-property ssl.truststore.type=PEM \
-  --producer-property security.protocol=SSL \
-  --producer-property ssl.truststore.certificates="${CA}"
+  --command-property ssl.truststore.type=PEM \
+  --command-property security.protocol=SSL \
+  --command-property ssl.truststore.certificates="${CA}"
 
 # Consume messages
 kafka-console-consumer.sh \
   --bootstrap-server ${BOOTSTRAP} \
   --topic my-topic \
   --from-beginning \
-  --consumer-property ssl.truststore.type=PEM \
-  --consumer-property security.protocol=SSL \
-  --consumer-property ssl.truststore.certificates="${CA}"
+  --command-property ssl.truststore.type=PEM \
+  --command-property security.protocol=SSL \
+  --command-property ssl.truststore.certificates="${CA}"
 ```
 
 ## Cleanup
@@ -160,7 +161,7 @@ To remove all resources created by this example:
 kubectl delete -f .
 ```
 
-This will delete all resources applied in the [Applying the Example](#applying-the-example) step, including the namespaces, proxy, ingress, and backend Kafka cluster.
+This will delete all resources applied in the [Applying the Example](#applying-the-example) step, including the `my-proxy` namespace, proxy, ingress, and backend Kafka cluster.
 
 ### Removing the Prerequisites
 
@@ -170,9 +171,9 @@ To also remove the cluster-wide prerequisites installed earlier, reverse each st
 # Kroxylicious Operator
 kubectl delete -f https://github.com/kroxylicious/kroxylicious/releases/download/v<version>/kroxylicious-operator-<version>-install.yaml
 
-# Strimzi (the `kafka` namespace was already removed in the previous step, so
-# ignore not-found errors for the namespaced resources it also declares)
-kubectl delete --ignore-not-found=true -f 'https://strimzi.io/install/latest?namespace=kafka' -n kafka
+# Strimzi
+kubectl delete -f 'https://strimzi.io/install/latest?namespace=kafka' -n kafka
+kubectl delete namespace kafka
 
 # cert-manager
 kubectl delete -f https://github.com/cert-manager/cert-manager/releases/download/v1.17.2/cert-manager.yaml

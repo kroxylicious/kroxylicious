@@ -16,8 +16,7 @@ spec:
     group: kafka.strimzi.io
     name: my-cluster
     namespace: kafka
-    listenerName: tls
-    trustStrimziCaCertificate: true
+    listenerName: plain
   nodeIdRanges:
     - start: 0
       end: 2
