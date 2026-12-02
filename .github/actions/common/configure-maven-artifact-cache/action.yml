@@ -18,6 +18,9 @@
 name: "Configure Maven cached artifact policy"
 description: "Prefer the Google Maven Central mirror, falling back to Maven Central, and trust cached release artifacts without network verification (updatePolicy=never)"
 
+# jbang (used by some CI scripts) resolves its own dependencies independently of Maven, so it
+# needs the same google-mirror-with-central-fallback treatment to avoid Maven Central 429s.
+
 # Downstream CI workflows (documentation-tests, integration-tests, system-tests, etc.) run in
 # parallel after maven.yaml has warmed the Maven package cache. Even with a warm cache, Maven
 # contacts the "central" repository to verify that cached release artifacts are still current,
@@ -123,4 +126,12 @@ runs:
             <activeProfile>ci-offline-releases</activeProfile>
           </activeProfiles>
         </settings>
+        EOF
+
+    - name: 'Write Google mirror + central fallback to jbang properties'
+      shell: bash
+      run: |
+        mkdir -p "${HOME}/.jbang"
+        cat > "${HOME}/.jbang/jbang.properties" << 'EOF'
+        repos=googlecentral=https://maven-central.storage-download.googleapis.com/maven2/,mavencentral
         EOF
