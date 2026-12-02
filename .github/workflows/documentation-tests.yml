@@ -20,7 +20,60 @@ on:
   workflow_call:
 
 jobs:
+  # On pull requests, skip the documentation tests when nothing they depend on has changed.
+  # They depend on:
+  #  - the docs sources (ConformanceDT, YamlCodeblockValidationDT, QuickStartDT)
+  #  - the proxy and operator container images, operator install manifest and examples (QuickStartDT),
+  #    i.e. the main code of every module packaged into them, plus build-time code generators
+  #  - ShellUtils from kroxylicious-integration-test-support and scripts/minikube-image-load.sh
+  # Exclusions below are modules/files that are not packaged into either image and not used by the tests.
+  # On other events (e.g. push to main) the tests always run.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      doctest: ${{ steps.filter.outputs.doctest }}
+    steps:
+      # For pull requests it's not necessary to check out the code
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
+        id: filter
+        with:
+          predicate-quantifier: 'some-with-excludes'
+          filters: |
+            doctest:
+              - '.github/workflows/documentation-tests.yml'
+              - '.github/workflows/pr-tests.yaml'
+              - '.github/workflows/build-kroxylicious-artifacts.yaml'
+              - '.github/workflows/build-kroxylicious-container-images.yaml'
+              - '.github/actions/common/**'
+              - '.mvn/**'
+              - 'pom.xml'
+              - 'scripts/minikube-image-load.sh'
+              - 'tools/**'
+              - 'kroxylicious-**/**'
+              - '!**/*.md'
+              - '!kroxylicious-!(docs-tests)/**/src/test/**'
+              - '!kroxylicious-bom/**'
+              - '!kroxylicious-certificate-test-support/**'
+              - '!kroxylicious-filter-test-support/**'
+              - '!kroxylicious-kms-test-support/**'
+              - '!kroxylicious-kms-providers/*-test-support/**'
+              - '!kroxylicious-kms-providers/kroxylicious-kms-provider-kroxylicious-inmemory/**'
+              - '!kroxylicious-kubernetes/kroxylicious-operator-test-support/**'
+              - '!kroxylicious-kubernetes/kroxylicious-admission*/**'
+              - '!kroxylicious-integration-tests/**'
+              - '!kroxylicious-systemtests/**'
+              - '!kroxylicious-*benchmarks/**'
+              - '!kroxylicious-*fidelity*/**'
+              - '!kroxylicious-filter-archetype/**'
+
   documentation_tests:
+    needs: changes
+    # Run when change detection was not applicable (non-PR events) or found relevant changes.
+    # If change detection itself fails, this job is skipped but the workflow still fails.
+    if: ${{ !cancelled() && (needs.changes.result == 'skipped' || needs.changes.outputs.doctest == 'true') }}
     runs-on: ubuntu-latest
 
     steps:
