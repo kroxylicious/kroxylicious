@@ -58,6 +58,9 @@ jobs:
       - name: 'Cache Maven packages'
         if: github.event_name != 'merge_group'
         uses: $/.github/actions/common/cache-maven-packages
+      - name: 'Configure Maven offline releases'
+        if: github.event_name != 'merge_group'
+        uses: $/.github/actions/common/configure-maven-artifact-cache
       - name: 'Compile and lint the project'
         if: github.event_name != 'merge_group'
         env:
