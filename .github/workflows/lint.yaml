@@ -26,7 +26,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
+  # The QA work is split across two parallel jobs because the build is CPU-bound on a single runner.
+  # 'lint' aggregates them so it remains the single required status check.
+  compile-and-lint:
+    name: Compile and lint
+    # All QA checks already ran against the PR branch before it entered the merge queue.
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -34,54 +39,51 @@ jobs:
         with:
           egress-policy: audit
 
-      - name: 'Test for Slack secret'
-        if: github.event_name != 'merge_group'
-        env:
-          KROXYLICIOUS_SLACK_WEBHOOK: ${{ secrets.KROXYLICIOUS_SLACK_WEBHOOK }}
-        run: |
-          echo "SLACK_WEBHOOK_SET=$(test ${KROXYLICIOUS_SLACK_WEBHOOK} && echo true)" >> "$GITHUB_ENV"
       - name: 'Check out repository'
-        if: github.event_name != 'merge_group'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: 'Test release documentation scripts'
-        if: github.event_name != 'merge_group'
         run: |
           bash -n scripts/stage-docs.sh scripts/update-latest-docs-release.sh scripts/update-latest-docs-release-test.sh
           shellcheck scripts/stage-docs.sh scripts/update-latest-docs-release.sh scripts/update-latest-docs-release-test.sh
           ./scripts/update-latest-docs-release-test.sh
       - name: Setup Java
-        if: github.event_name != 'merge_group'
-        uses: ./.github/actions/common/setup-java
+        uses: $/.github/actions/common/setup-java
       - name: 'Cache Maven packages'
-        if: github.event_name != 'merge_group'
-        uses: ./.github/actions/common/cache-maven-packages
+        uses: $/.github/actions/common/cache-maven-packages
       - name: 'Configure Maven offline releases'
-        if: github.event_name != 'merge_group'
-        uses: ./.github/actions/common/configure-maven-artifact-cache
+        uses: $/.github/actions/common/configure-maven-artifact-cache
+      - name: 'Evaluate project versions'
+        id: versions
+        run: |
+          # Skip japicmp only when the reference release is not yet published (nothing to compare against).
+          REFERENCE_RELEASE=$(mvn --batch-mode --quiet -pl kroxylicious-api help:evaluate -Dexpression=ApiCompatability.ReferenceVersion -DforceStdout)
+          REFERENCE_RELEASE_UNPUBLISHED=$(mvn --batch-mode --quiet dependency:get -Dartifact=io.kroxylicious:kroxylicious-parent:${REFERENCE_RELEASE}:pom 1>/dev/null && echo false || echo true)
+          echo "reference-release-unpublished=${REFERENCE_RELEASE_UNPUBLISHED}" >> "$GITHUB_OUTPUT"
+          echo "project-version=$(mvn --batch-mode --quiet help:evaluate -Dexpression=project.version -DforceStdout)" >> "$GITHUB_OUTPUT"
       - name: 'Compile and lint the project'
-        if: github.event_name != 'merge_group'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REFERENCE_RELEASE_UNPUBLISHED: ${{ steps.versions.outputs.reference-release-unpublished }}
         run: |
           # This is the authoritative QA check for all PRs. Explicitly enable the qa profile.
           # ErrorProne automatically activates on JDK 17+ (errorprone-jdk-compatible profile).
-          # All quality checks run: formatting, licensing, checkstyle, spotbugs, dependency analysis, enforcer, errorprone.
+          # Quality checks run here: formatting, licensing, checkstyle, dependency analysis, enforcer, errorprone, japicmp.
+          # SpotBugs and Javadoc run in the parallel 'static-analysis' job.
+          # git-commit-id only generates git.properties, which nothing in this workflow consumes.
           # Other workflows skip QA to avoid duplication.
-          # Run japicmp here so API compatibility breaks are caught on PRs, not just in the merge queue.
-          # Skip it only when the reference release is not yet published (nothing to compare against).
-          REFERENCE_RELEASE=$(mvn --batch-mode --quiet -pl kroxylicious-api help:evaluate -Dexpression=ApiCompatability.ReferenceVersion -DforceStdout)
-          REFERENCE_RELEASE_UNPUBLISHED=$(mvn --batch-mode --quiet dependency:get -Dartifact=io.kroxylicious:kroxylicious-parent:${REFERENCE_RELEASE}:pom 1>/dev/null && echo false || echo true)
           mvn --batch-mode \
             --activate-profiles build-the-world,ci,qa \
             --threads 1.5C \
             -DskipTests \
+            -Dspotbugs.skip=true \
+            -Dmaven.javadoc.skip=true \
+            -Dmaven.gitcommitid.skip=true \
             -Djapicmp.skip=${REFERENCE_RELEASE_UNPUBLISHED} \
             verify
       - name: 'Validate POM metadata for Central Portal'
-        if: github.event_name != 'merge_group'
         run: |
           mvn --batch-mode --quiet help:effective-pom -Doutput=target/effective-pom.xml
           mvn --batch-mode --quiet --projects kroxylicious-bom help:effective-pom -Doutput=target/effective-pom.xml
@@ -90,28 +92,86 @@ jobs:
           python3 scripts/validate_pom_metadata.py target/effective-pom.xml "$expected"
           python3 scripts/validate_pom_metadata.py kroxylicious-bom/target/effective-pom.xml
       - name: 'Validate JAR manifest entries'
-        if: github.event_name != 'merge_group'
+        env:
+          KROXYLICIOUS_VERSION: ${{ steps.versions.outputs.project-version }}
         run: |
-          KROXYLICIOUS_VERSION="$(mvn --batch-mode --quiet help:evaluate -Dexpression=project.version -DforceStdout)"
-          KROXYLICIOUS_API_FINAL_NAME="$(mvn --batch-mode --quiet --projects kroxylicious-api help:evaluate -Dexpression=project.build.finalName -DforceStdout)"
+          # kroxylicious-api does not override finalName, so it is the Maven default ${artifactId}-${version}
           python3 scripts/validate_jar_manifests.py \
-            "kroxylicious-api/target/${KROXYLICIOUS_API_FINAL_NAME}.jar" \
+            "kroxylicious-api/target/kroxylicious-api-${KROXYLICIOUS_VERSION}.jar" \
             --expected-version="$KROXYLICIOUS_VERSION" \
             --expected-title="Kroxylicious API" \
             --expected-vendor="Kroxylicious"
       - name: 'Install xmllint'
-        if: github.event_name != 'merge_group'
-        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+        run: |
+          if command -v xmllint >/dev/null 2>&1; then
+            echo "xmllint already installed"
+          else
+            sudo apt-get update && sudo apt-get install -y libxml2-utils
+          fi
       - name: 'Validate module-profile structure'
-        if: github.event_name != 'merge_group'
         run: bash scripts/validate-module-structure.sh
       - name: Save PR number to file
-        if: github.event_name != 'merge_group'
         run: echo ${{ github.event.number }} > PR_NUMBER.txt
       - name: Archive PR number
-        if: github.event_name != 'merge_group'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: PR_NUMBER
           path: PR_NUMBER.txt
           if-no-files-found: error
+
+  static-analysis:
+    name: SpotBugs and Javadoc
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: 'Check out repository'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Java
+        uses: $/.github/actions/common/setup-java
+      - name: 'Cache Maven packages'
+        uses: $/.github/actions/common/cache-maven-packages
+      - name: 'Configure Maven offline releases'
+        uses: $/.github/actions/common/configure-maven-artifact-cache
+      - name: 'Run SpotBugs and Javadoc'
+        run: |
+          # Checks already covered by the 'compile-and-lint' job are skipped here, including ErrorProne
+          mvn --batch-mode \
+            --activate-profiles build-the-world,ci,qa \
+            --threads 1.5C \
+            -DskipTests \
+            -Derrorprone.skip=true \
+            -Dmaven.gitcommitid.skip=true \
+            -Djapicmp.skip=true \
+            -Dcheckstyle.skip=true \
+            -Dformatter.skip=true \
+            -Dimpsort.skip=true \
+            -Dlicense.skip=true \
+            -Dmdep.analyze.skip=true \
+            -Denforcer.skip=true \
+            verify
+
+  lint:
+    # Required status check: succeeds only if every QA job succeeded (or all were skipped for the merge queue).
+    needs: [ compile-and-lint, static-analysis ]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 'Check QA job results'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          COMPILE_AND_LINT_RESULT: ${{ needs.compile-and-lint.result }}
+          STATIC_ANALYSIS_RESULT: ${{ needs.static-analysis.result }}
+        run: |
+          expected=success
+          if [ "${EVENT_NAME}" = "merge_group" ]; then
+            expected=skipped
+          fi
+          echo "compile-and-lint: ${COMPILE_AND_LINT_RESULT}, static-analysis: ${STATIC_ANALYSIS_RESULT} (expected ${expected})"
+          [ "${COMPILE_AND_LINT_RESULT}" = "${expected}" ] && [ "${STATIC_ANALYSIS_RESULT}" = "${expected}" ]
