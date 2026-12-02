@@ -18,12 +18,13 @@ Before applying this example, you must have:
 
 1. **kubectl** installed and configured
 2. **yq** (v4, [mikefarah/yq](https://github.com/mikefarah/yq)) installed
-3. **cert-manager** deployed:
+3. **Apache Kafka CLI tools** (`kafka-console-producer.sh`, `kafka-console-consumer.sh`) installed, for the [Testing the Setup](#testing-the-setup) step
+4. **cert-manager** deployed:
    ```shell
    kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.17.2/cert-manager.yaml
    kubectl wait deployment/cert-manager-webhook --for=condition=Available=True --timeout=300s -n cert-manager
    ```
-4. **Strimzi** deployed and watching the `kafka` namespace:
+5. **Strimzi** deployed and watching the `kafka` namespace:
    ```shell
    kubectl create namespace kafka
    kubectl create -f 'https://strimzi.io/install/latest?namespace=kafka' -n kafka
@@ -31,7 +32,7 @@ Before applying this example, you must have:
    ```
    See [Strimzi Quickstart](https://strimzi.io/quickstarts/) for more details.
 
-5. **Kroxylicious Operator** deployed (replacing `version` with a release number)
+6. **Kroxylicious Operator** deployed (replacing `version` with a release number)
    ```shell
    kubectl apply -f https://github.com/kroxylicious/kroxylicious/releases/download/v<version>/kroxylicious-operator-<version>-install.yaml
    kubectl wait deployment/kroxylicious-operator --for=condition=Available=True --timeout=300s -n kroxylicious-operator
