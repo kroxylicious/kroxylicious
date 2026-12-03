@@ -26,6 +26,7 @@ import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
 
 import io.github.nettyplus.leakdetector.junit.NettyLeakDetectorExtension;
+import io.github.sambarker.logsquelcher.LogSquelcherExtension;
 
 import io.kroxylicious.it.testplugins.ClientAddressRecordingFilter;
 import io.kroxylicious.it.testplugins.ClientAddressRecordingFilter.Observation;
@@ -57,6 +58,8 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
  * tests the same feature using a modified client that injects raw PROXY protocol bytes directly.
  */
 @ExtendWith(NettyLeakDetectorExtension.class)
+@ExtendWith(LogSquelcherExtension.class)
+@ExtendWith(DiagnosticLoggingExtension.class)
 @EnabledIf(value = "isDockerAvailable", disabledReason = "docker unavailable")
 class ProxyProtocolEndToEndIT {
 

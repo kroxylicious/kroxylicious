@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import io.github.nettyplus.leakdetector.junit.NettyLeakDetectorExtension;
+import io.github.sambarker.logsquelcher.LogSquelcherExtension;
 import io.netty.handler.codec.haproxy.HAProxyMessage;
 
 import io.kroxylicious.it.testplugins.ClientAddressRecordingFilter;
@@ -55,6 +56,8 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
  * parameterized across PROXY v1, PROXY v2 PROXY command, and PROXY v2 LOCAL command.
  */
 @ExtendWith(NettyLeakDetectorExtension.class)
+@ExtendWith(LogSquelcherExtension.class)
+@ExtendWith(DiagnosticLoggingExtension.class)
 class ProxyProtocolIT {
 
     private static final CertificateGenerator.Keys TLS_KEYS = CertificateGenerator.generate();
@@ -110,7 +113,7 @@ class ProxyProtocolIT {
                 var response = client.get(apiVersionsRequest());
 
                 // Then
-                assertThat(response).succeedsWithin(5, TimeUnit.SECONDS);
+                assertThat(response).succeedsWithin(BaseIT.DEFAULT_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             }
             tester.assertAllMockInteractionsInvoked();
         }
