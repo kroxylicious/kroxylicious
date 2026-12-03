@@ -71,6 +71,8 @@ public class Environment {
     private static final String TEST_CLIENTS_PULL_SECRET_ENV = "TEST_CLIENTS_PULL_SECRET";
     private static final String ARCHITECTURE_ENV = "ARCHITECTURE";
     private static final String KROXYLICIOUS_OPERATOR_MANIFEST_SOURCE_ENV = "KROXYLICIOUS_OPERATOR_MANIFEST_SOURCE";
+    private static final String KROXYLICIOUS_OPERATOR_UPGRADE_FROM_IMAGE_ENV = "KROXYLICIOUS_OPERATOR_UPGRADE_FROM_IMAGE";
+    private static final String KROXYLICIOUS_OPERATOR_UPGRADE_FROM_MANIFEST_ENV = "KROXYLICIOUS_OPERATOR_UPGRADE_FROM_MANIFEST";
     private static final String KROXYLICIOUS_ADMISSION_MANIFEST_SOURCE_ENV = "KROXYLICIOUS_ADMISSION_MANIFEST_SOURCE";
     private static final String CURL_IMAGE_ENV = "CURL_IMAGE";
 
@@ -119,6 +121,10 @@ public class Environment {
     private static final String AZURE_KEY_VAULT_NAME_DEFAULT = "kroxylicious-key-vault";
     private static final String TEST_CLIENTS_IMAGE_DEFAULT = "quay.io/strimzi-test-clients/test-clients:0.15.0-kafka-" + KAFKA_VERSION_DEFAULT;
     /**
+     * Latest released operator image, the starting point of the operator upgrade tests. Kept up to date by Renovate.
+     */
+    private static final String KROXYLICIOUS_OPERATOR_UPGRADE_FROM_IMAGE_DEFAULT = "quay.io/kroxylicious/operator:0.26.0@sha256:b5e925cc99d10daceeed2087f47d22e9eb6aec8f19dcdc7f1c01e15250322211";
+    /**
      * Image holding only {@code /jose4j.jar}, built by the jose4j.yaml GitHub workflow. It is mounted as an image
      * volume onto the classpath of the JVM test client by tests using OAUTHBEARER, because Kafka 4.1+ clients eagerly
      * load jose4j during OAUTHBEARER login but kafka-clients doesn't declare it as a runtime dependency (KAFKA-20184)
@@ -161,6 +167,18 @@ public class Environment {
      */
     public static final String KROXYLICIOUS_ADMISSION_MANIFEST_SOURCE = ENVIRONMENT_VARIABLES.getOrDefault(KROXYLICIOUS_ADMISSION_MANIFEST_SOURCE_ENV,
             KROXYLICIOUS_ADMISSION_MANIFEST_SOURCE_DEFAULT);
+    /**
+     * Released operator image that the upgrade tests install before upgrading to the version under test. Its tag
+     * identifies the release whose install manifest is used.
+     */
+    public static final String KROXYLICIOUS_OPERATOR_UPGRADE_FROM_IMAGE = ENVIRONMENT_VARIABLES.getOrDefault(KROXYLICIOUS_OPERATOR_UPGRADE_FROM_IMAGE_ENV,
+            KROXYLICIOUS_OPERATOR_UPGRADE_FROM_IMAGE_DEFAULT);
+    /**
+     * Optional all-in-one yaml file of the operator version the upgrade tests start from. When empty, the
+     * {@code kroxylicious-operator-<version>-install.yaml} asset of the GitHub release matching the tag of
+     * {@link #KROXYLICIOUS_OPERATOR_UPGRADE_FROM_IMAGE} is downloaded.
+     */
+    public static final String KROXYLICIOUS_OPERATOR_UPGRADE_FROM_MANIFEST = ENVIRONMENT_VARIABLES.getOrDefault(KROXYLICIOUS_OPERATOR_UPGRADE_FROM_MANIFEST_ENV, "");
     public static final String KROXYLICIOUS_OPERATOR_ORG_DEFAULT = KROXYLICIOUS_OPERATOR_IMAGE_REPO_DEFAULT.split("/", -1)[1];
     public static final String KROXYLICIOUS_OPERATOR_REGISTRY_DEFAULT = KROXYLICIOUS_OPERATOR_IMAGE_REPO_DEFAULT.split("/", -1)[0];
 
