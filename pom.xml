@@ -70,6 +70,7 @@
         <assertj-core.version>3.27.7</assertj-core.version>
         <mockito.version>5.23.0</mockito.version>
         <micrometer.version>1.17.1</micrometer.version>
+        <opentelemetry.version>1.67.0</opentelemetry.version>
         <slf4j.version>2.0.18</slf4j.version>
         <sundr-builder-annotations.version>0.300.0</sundr-builder-annotations.version>
         <spotbugs-annotations.version>4.10.4</spotbugs-annotations.version>
@@ -253,6 +254,21 @@
                 <version>${netty.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-api</artifactId>
+                <version>${opentelemetry.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-common</artifactId>
+                <version>${opentelemetry.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-context</artifactId>
+                <version>${opentelemetry.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.sundr</groupId>
