@@ -133,5 +133,6 @@ runs:
       run: |
         mkdir -p "${HOME}/.jbang"
         cat > "${HOME}/.jbang/jbang.properties" << 'EOF'
-        repos=googlecentral=https://maven-central.storage-download.googleapis.com/maven2/,mavencentral
+        repos=google-central,central-fallback=https://repo1.maven.org/maven2/,central
+        repos-mirror=central=google-central
         EOF
