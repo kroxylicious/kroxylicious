@@ -60,17 +60,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Setup Java
-        uses: ./.github/actions/common/setup-java
+        uses: $/.github/actions/common/setup-java
         with:
           javaVersion: ${{ matrix.java.version }}
           javaDistro: ${{ matrix.java.distro }}
       - name: 'Cache Maven packages'
         id: cache-maven
-        uses: ./.github/actions/common/cache-maven-packages
+        uses: $/.github/actions/common/cache-maven-packages
         with:
           read-only: 'false'
       - name: 'Configure Maven offline releases'
-        uses: ./.github/actions/common/configure-maven-artifact-cache
+        uses: $/.github/actions/common/configure-maven-artifact-cache
       - name: 'Warm Maven dependency cache'
         # Only on a cache miss or restore-key hit; an exact hit already has everything.
         if: steps.cache-maven.outputs.cache-hit != 'true'
@@ -142,7 +142,7 @@ jobs:
             -Djapicmp.skip=${{ needs.compute_pom_version.outputs.reference_release_unpublished }}
       - name: Slack Notification on Failure
         if: failure() && env.SLACK_WEBHOOK_SET == 'true' && github.event_name == 'push'
-        uses: ./.github/actions/common/slack-notification
+        uses: $/.github/actions/common/slack-notification
         with:
           slackWebhook: ${{ secrets.KROXYLICIOUS_SLACK_WEBHOOK }}
           slackTitle: 'Failure Alert: ${{ github.repository }}'
@@ -166,11 +166,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Java
-        uses: ./.github/actions/common/setup-java
+        uses: $/.github/actions/common/setup-java
       - name: 'Cache Maven packages'
-        uses: ./.github/actions/common/cache-maven-packages
+        uses: $/.github/actions/common/cache-maven-packages
       - name: 'Configure Maven offline releases'
-        uses: ./.github/actions/common/configure-maven-artifact-cache
+        uses: $/.github/actions/common/configure-maven-artifact-cache
       - name: 'Determine project version'
         id: version
         run: echo "version=$(mvn --quiet help:evaluate -Dexpression=project.version -DforceStdout)" >> "$GITHUB_OUTPUT"
@@ -265,7 +265,7 @@ jobs:
 
   build_container_images:
     needs: [ compute_pom_version, select_architectures ]
-    uses: ./.github/workflows/build-kroxylicious-container-images.yaml
+    uses: $/.github/workflows/build-kroxylicious-container-images.yaml
     with:
       # epic/** branches build the images as validation but never publish them.
       push-images: ${{ github.event_name == 'push' && !startsWith(github.ref_name, 'epic/') }}
@@ -290,7 +290,7 @@ jobs:
           echo "SLACK_WEBHOOK_SET=$(test ${KROXYLICIOUS_SLACK_WEBHOOK} && echo true)" >> "$GITHUB_ENV"
       - name: Slack Notification on Failure
         if: env.SLACK_WEBHOOK_SET == 'true'
-        uses: ./.github/actions/common/slack-notification
+        uses: $/.github/actions/common/slack-notification
         with:
           slackWebhook: ${{ secrets.KROXYLICIOUS_SLACK_WEBHOOK }}
           slackTitle: 'Failure Alert: ${{ github.repository }}'
