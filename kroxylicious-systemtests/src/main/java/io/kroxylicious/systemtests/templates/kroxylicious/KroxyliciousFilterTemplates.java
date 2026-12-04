@@ -234,7 +234,8 @@ public final class KroxyliciousFilterTemplates {
     public static KafkaProtocolFilterBuilder kroxyliciousProtocolLoggerFilter(String namespace, String filterName) {
         return baseFilterDeployment(namespace, filterName)
                 .withNewSpec()
-                .withType("io.kroxylicious.filter.protocollogger.ProtocolLoggerFilter")
+                .withType("io.kroxylicious.filter.protocollogger.ProtocolLogger")
+                .withConfigTemplate(Map.of())
                 .endSpec();
     }
 
