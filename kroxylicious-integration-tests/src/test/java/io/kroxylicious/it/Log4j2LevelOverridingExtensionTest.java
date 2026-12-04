@@ -14,8 +14,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class Log4j2LevelOverridingExtensionTest {
 
-    private static final String LOGGER_A = "io.kroxylicious.it.Log4j2LevelOverridingExtensionTest.loggerA";
-    private static final String LOGGER_B = "io.kroxylicious.it.Log4j2LevelOverridingExtensionTest.loggerB";
+    private static final String LOGGER_A = "com.example.loggerA";
+    private static final String LOGGER_B = "com.example.loggerB";
+    private static final String GRANDPARENT_LOGGER = "com.example.hierarchy";
+    private static final String PARENT_LOGGER = GRANDPARENT_LOGGER + ".parent";
+    private static final String CHILD_LOGGER = PARENT_LOGGER + ".child";
 
     @Test
     void beforeAllRaisesConfiguredLoggersToGivenLevel() {
@@ -46,5 +49,20 @@ class Log4j2LevelOverridingExtensionTest {
         // Then
         assertThat(LogManager.getLogger(LOGGER_A).getLevel()).isEqualTo(Level.WARN);
         assertThat(LogManager.getLogger(LOGGER_B).getLevel()).isEqualTo(Level.INFO);
+    }
+
+    @Test
+    void afterAllRestoresInheritanceForLoggerThatHadNoOwnConfigBeforehand() {
+        // Given
+        Configurator.setLevel(GRANDPARENT_LOGGER, Level.WARN);
+        var extension = new Log4j2LevelOverridingExtension(Level.TRACE, CHILD_LOGGER);
+        extension.beforeAll(null);
+        extension.afterAll(null);
+
+        // When
+        Configurator.setLevel(GRANDPARENT_LOGGER, Level.ERROR);
+
+        // Then
+        assertThat(LogManager.getLogger(CHILD_LOGGER).getLevel()).isEqualTo(Level.ERROR);
     }
 }
