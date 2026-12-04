@@ -45,6 +45,12 @@ Configuration:
          AppenderRef:
            - ref: Console
 
+      -  name: io.kroxylicious.testing
+         additivity: false
+         level: WARN
+         AppenderRef:
+           - ref: Console
+
       -  name: io.kroxylicious.proxy.filter.authorization
          additivity: false
          level: INFO
@@ -53,12 +59,6 @@ Configuration:
          additivity: false
          level: INFO
 
-         AppenderRef:
-           - ref: Console
-
-      -  name: org.apache.zookeeper
-         additivity: false
-         level: ERROR
          AppenderRef:
            - ref: Console
 

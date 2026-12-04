@@ -13,8 +13,10 @@ import java.util.stream.Stream;
 import org.apache.kafka.common.message.ApiVersionsRequestData;
 import org.apache.kafka.common.message.ApiVersionsResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
+import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -57,8 +59,13 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
  */
 @ExtendWith(NettyLeakDetectorExtension.class)
 @ExtendWith(LogSquelcherExtension.class)
-@ExtendWith(DiagnosticLoggingExtension.class)
 class ProxyProtocolIT {
+
+    @RegisterExtension
+    static final Log4j2LevelOverridingExtension LEVEL_OVERRIDE = new Log4j2LevelOverridingExtension(
+            Level.TRACE,
+            "io.kroxylicious.proxy.internal",
+            "io.kroxylicious.testing.integration.client");
 
     private static final CertificateGenerator.Keys TLS_KEYS = CertificateGenerator.generate();
 
