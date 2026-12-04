@@ -135,18 +135,30 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
 
         var protocolFilter = KroxyliciousFilterTemplates
                 .kroxyliciousProtocolLoggerFilter(namespace, PROTOCOL_LOGGER_FILTER_NAME);
-        var kafkaProxy = KroxyliciousKafkaProxyTemplates.defaultKafkaProxyCR(KAFKA_REPLICAS);
-        var kafkaService = KroxyliciousKafkaClusterRefTemplates.defaultKafkaClusterRefCR(CLUSTER_NAME);
+        var kafkaProxy = KroxyliciousKafkaProxyTemplates.defaultKafkaProxyCR(KAFKA_REPLICAS)
+                .editMetadata()
+                .withNamespace(namespace)
+                .endMetadata();
+        var kafkaService = KroxyliciousKafkaClusterRefTemplates.defaultKafkaClusterRefCR(CLUSTER_NAME)
+                .editMetadata()
+                .withNamespace(namespace)
+                .endMetadata();
         var ingress = KroxyliciousKafkaProxyIngressTemplates
                 .loadBalancerWithProxyProtocolAndAwsAnnotation(
                         "$(virtualClusterName).placeholder.invalid",
-                        "broker-$(nodeId).$(virtualClusterName).placeholder.invalid");
+                        "broker-$(nodeId).$(virtualClusterName).placeholder.invalid")
+                .editMetadata()
+                .withNamespace(namespace)
+                .endMetadata();
 
         // Filters are attached to the VirtualKafkaCluster, not the KafkaProxy.
         // VirtualKafkaCluster also references the "server-certificate" Secret for TLS.
         var virtualCluster = KroxyliciousVirtualKafkaClusterTemplates
                 .virtualKafkaClusterWithFilterCR(CLUSTER_NAME, Constants.KROXYLICIOUS_INGRESS_LOAD_BALANCER,
                         List.of(PROTOCOL_LOGGER_FILTER_NAME))
+                .editMetadata()
+                .withNamespace(namespace)
+                .endMetadata()
                 .editSpec()
                 .editIngress(0)
                 .withNewTls()
