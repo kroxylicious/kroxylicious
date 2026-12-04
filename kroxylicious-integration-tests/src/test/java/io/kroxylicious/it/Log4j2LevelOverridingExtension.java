@@ -5,12 +5,13 @@
  */
 package io.kroxylicious.it;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.config.Configuration;
 import org.apache.logging.log4j.core.config.Configurator;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -34,7 +35,7 @@ class Log4j2LevelOverridingExtension implements BeforeAllCallback, AfterAllCallb
 
     private final Level level;
     private final List<String> loggerNames;
-    private final Map<String, Level> previousLevels = new ConcurrentHashMap<>();
+    private final List<Runnable> cleanupActions = new ArrayList<>();
 
     Log4j2LevelOverridingExtension(Level level, String... loggerNames) {
         this.level = level;
@@ -43,14 +44,29 @@ class Log4j2LevelOverridingExtension implements BeforeAllCallback, AfterAllCallb
 
     @Override
     public void beforeAll(ExtensionContext context) {
+        LoggerContext loggerContext = (LoggerContext) LogManager.getContext(false);
+        Configuration configuration = loggerContext.getConfiguration();
         loggerNames.forEach(name -> {
-            previousLevels.put(name, LogManager.getLogger(name).getLevel());
+            boolean hadOwnConfigEntry = configuration.getLoggerConfig(name).getName().equals(name);
+            if (hadOwnConfigEntry) {
+                Level previousLevel = LogManager.getLogger(name).getLevel();
+                cleanupActions.add(() -> Configurator.setLevel(name, previousLevel));
+            }
+            else {
+                // Configurator.setLevel(name, level) below will create a config entry for a logger that
+                // doesn't have one of its own today. Remove it afterwards, rather than merely restoring
+                // its level, so the logger goes back to inheriting from its parent.
+                cleanupActions.add(() -> {
+                    configuration.removeLogger(name);
+                    loggerContext.updateLoggers();
+                });
+            }
             Configurator.setLevel(name, level);
         });
     }
 
     @Override
     public void afterAll(ExtensionContext context) {
-        previousLevels.forEach(Configurator::setLevel);
+        cleanupActions.forEach(Runnable::run);
     }
 }
