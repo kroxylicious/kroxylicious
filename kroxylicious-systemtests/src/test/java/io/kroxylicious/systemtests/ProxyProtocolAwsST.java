@@ -122,33 +122,44 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
     }
 
     @Test
-    void proxyProtocolHeaderSurfacesClientIp(String namespace) throws UnknownHostException {
+    void proxyProtocolHeaderSurfacesClientIp(String namespace) {
+        String checksumBeforeNlbUpdate = createResourcesWithPlaceholderAddresses(namespace);
+        String virtualClusterNipIoBase = updateResourcesWithRealNlbAddresses(namespace, checksumBeforeNlbUpdate);
+        verifyProxyProtocolHeaderInjected(namespace, virtualClusterNipIoBase);
+    }
 
-        // ── Phase 1: create all resources with placeholder addresses ──────────────────────────
-        // The operator requires VirtualKafkaCluster to exist before it creates the LB Service,
-        // so all CRs are deployed now with placeholder hostnames. The Certificate is also created
-        // now so its Secret exists when the operator first reconciles the VKC.
-
+    /**
+     * Phase 1: creates all resources with placeholder addresses. The operator requires the
+     * VirtualKafkaCluster to exist before it creates the LB Service, so all CRs are deployed now
+     * with placeholder hostnames. The Certificate is also created now so its Secret exists when
+     * the operator first reconciles the VKC.
+     *
+     * @return the proxy Deployment's referent-checksum annotation value as it stands once this
+     *         phase's resources are up, to be compared against later once the real NLB addresses
+     *         have been applied
+     */
+    private String createResourcesWithPlaceholderAddresses(String namespace) {
         var issuer = certManager.issuer(namespace);
         var certificate = certManager.certFor(namespace, CLUSTER_NAME + ".placeholder.invalid", CLUSTER_NAME + ".placeholder.invalid");
         resourceManager.createOrUpdateResourceFromBuilderWithWait(issuer, certificate);
 
         var protocolFilter = KroxyliciousFilterTemplates
                 .kroxyliciousProtocolLoggerFilter(namespace, PROTOCOL_LOGGER_FILTER_NAME);
+        // @formatter:off
         var kafkaProxy = KroxyliciousKafkaProxyTemplates.defaultKafkaProxyCR(KAFKA_REPLICAS)
                 .editMetadata()
-                .withNamespace(namespace)
+                    .withNamespace(namespace)
                 .endMetadata();
         var kafkaService = KroxyliciousKafkaClusterRefTemplates.defaultKafkaClusterRefCR(CLUSTER_NAME)
                 .editMetadata()
-                .withNamespace(namespace)
+                    .withNamespace(namespace)
                 .endMetadata();
         var ingress = KroxyliciousKafkaProxyIngressTemplates
                 .loadBalancerWithProxyProtocolAndAwsAnnotation(
                         "$(virtualClusterName).placeholder.invalid",
                         "broker-$(nodeId).$(virtualClusterName).placeholder.invalid")
                 .editMetadata()
-                .withNamespace(namespace)
+                    .withNamespace(namespace)
                 .endMetadata();
 
         // Filters are attached to the VirtualKafkaCluster, not the KafkaProxy.
@@ -157,18 +168,19 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
                 .virtualKafkaClusterWithFilterCR(CLUSTER_NAME, Constants.KROXYLICIOUS_INGRESS_LOAD_BALANCER,
                         List.of(PROTOCOL_LOGGER_FILTER_NAME))
                 .editMetadata()
-                .withNamespace(namespace)
+                    .withNamespace(namespace)
                 .endMetadata()
                 .editSpec()
-                .editIngress(0)
-                .withNewTls()
-                .withNewCertificateRef()
-                .withName(CERT_SECRET_NAME)
-                .withKind("Secret")
-                .endCertificateRef()
-                .endTls()
-                .endIngress()
+                    .editFirstIngress()
+                        .withNewTls()
+                            .withNewCertificateRef()
+                                .withName(CERT_SECRET_NAME)
+                                .withKind("Secret")
+                            .endCertificateRef()
+                        .endTls()
+                    .endIngress()
                 .endSpec();
+        // @formatter:on
 
         resourceManager.createOrUpdateResourceFromBuilderWithWait(
                 protocolFilter, kafkaProxy, kafkaService, ingress, virtualCluster);
@@ -177,18 +189,23 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
         // ProtocolLoggerFilter output is parseable from pod logs.
         patchProxyDeploymentForJsonLogging(namespace, Constants.KROXYLICIOUS_PROXY_SIMPLE_NAME);
 
-        // Captured so we can tell, after the Phase 2 edits below, that the operator has actually
-        // folded the reissued certificate Secret and the new ingress addresses into a fresh
-        // Deployment rollout, rather than observing stale state left over from Phase 1.
-        String checksumBeforeNlbUpdate = proxyDeploymentChecksum(namespace);
+        return proxyDeploymentChecksum(namespace);
+    }
 
-        // ── Phase 2: resolve NLB hostname, derive nip.io addresses, update resources ──────────
-        // AWS NLB hostnames do not support wildcard DNS. We resolve the NLB hostname to its IP
-        // and use nip.io: <anything>.<ip>.nip.io resolves to <ip>, giving resolvable addresses
-        // for both bootstrap and all per-broker connections without wildcard AWS DNS.
-
+    /**
+     * Phase 2: resolves the NLB hostname, derives nip.io addresses from it, and updates the
+     * Certificate and KafkaProxyIngress created in phase 1 to use them. AWS NLB hostnames do not
+     * support wildcard DNS, so we resolve the NLB hostname to its IP and use
+     * <a href="https://nip.io">nip.io</a> ({@code <anything>.<ip>.nip.io} resolves to {@code <ip>})
+     * to get resolvable addresses for both the bootstrap and all per-broker connections.
+     *
+     * @return the virtual-cluster-qualified nip.io base address, e.g. {@code pp-aws.<ip>.nip.io}
+     */
+    private String updateResourcesWithRealNlbAddresses(String namespace, String checksumBeforeNlbUpdate) {
         String nlbHostname = awaitNlbHostname(namespace, Constants.KROXYLICIOUS_INGRESS_LOAD_BALANCER);
-        String nlbIp = InetAddress.getByName(nlbHostname).getHostAddress();
+        // The Service status can report the NLB hostname before it is actually resolvable
+        // (DNS propagation lag), so wait for it to resolve before using its IP.
+        String nlbIp = awaitDnsResolution(nlbHostname).getHostAddress();
         String nipIoBase = nlbIp + ".nip.io";
         // The ingress addresses below interpolate $(virtualClusterName), so the addresses the client
         // actually sees are namespaced under the cluster name, e.g. "pp-aws.<ip>.nip.io". The
@@ -197,52 +214,72 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
         String virtualClusterNipIoBase = CLUSTER_NAME + "." + nipIoBase;
         LOGGER.info("NLB hostname {} resolved to {}; using nip.io base {}", nlbHostname, nlbIp, virtualClusterNipIoBase);
 
-        // Update Certificate CR with real nip.io dnsNames; cert-manager reissues into the same Secret.
-        // Wildcard *.<virtualClusterNipIoBase> covers both the bootstrap and all per-broker addresses.
+        updateCertificateDnsNames(namespace, virtualClusterNipIoBase);
+        updateIngressAddresses(namespace, nipIoBase);
+
+        // The operator folds the reissued Secret and the new ingress addresses into the
+        // VirtualKafkaCluster's referent-checksum, which flows into the proxy Deployment's
+        // pod-template checksum annotation and triggers a rollout. Wait for that checksum to
+        // move on from the one captured before this phase, rather than racing the rollout.
+        await().atMost(Duration.ofMinutes(3))
+                .pollInterval(Duration.ofSeconds(5))
+                .until(() -> !Objects.equals(proxyDeploymentChecksum(namespace), checksumBeforeNlbUpdate));
+        DeploymentUtils.waitForDeploymentReady(namespace, Constants.KROXYLICIOUS_PROXY_SIMPLE_NAME);
+
+        return virtualClusterNipIoBase;
+    }
+
+    /**
+     * Updates the Certificate CR with real nip.io dnsNames; cert-manager reissues into the same
+     * Secret. Wildcard {@code *.<base>} covers both the bootstrap and all per-broker addresses.
+     */
+    private static void updateCertificateDnsNames(String namespace, String base) {
+        // @formatter:off
         kubeClient().getClient()
                 .resources(Certificate.class)
                 .inNamespace(namespace)
                 .withName(CERT_SECRET_NAME)
                 .edit(cert -> new CertificateBuilder(cert)
                         .editSpec()
-                        .withCommonName(virtualClusterNipIoBase)
-                        .withDnsNames(virtualClusterNipIoBase, "*." + virtualClusterNipIoBase)
+                            .withCommonName(base)
+                            .withDnsNames(base, "*." + base)
                         .endSpec()
                         .build());
+        // @formatter:on
+    }
 
-        // Patch KafkaProxyIngress with real nip.io addresses; operator reconciles VKC status.
+    /**
+     * Patches the KafkaProxyIngress with real nip.io addresses; the operator reconciles the VKC
+     * status from there.
+     */
+    private static void updateIngressAddresses(String namespace, String nipIoBase) {
         var freshIngress = kubeClient().getClient()
                 .resources(KafkaProxyIngress.class)
                 .inNamespace(namespace)
                 .withName(Constants.KROXYLICIOUS_INGRESS_LOAD_BALANCER)
                 .get();
+        // @formatter:off
         kubeClient().getClient()
                 .resources(KafkaProxyIngress.class)
                 .inNamespace(namespace)
                 .withName(Constants.KROXYLICIOUS_INGRESS_LOAD_BALANCER)
                 .edit(ignored -> new KafkaProxyIngressBuilder(freshIngress)
                         .editSpec()
-                        .editLoadBalancer()
-                        .withBootstrapAddress("$(virtualClusterName)." + nipIoBase)
-                        .withAdvertisedBrokerAddressPattern("broker-$(nodeId).$(virtualClusterName)." + nipIoBase)
-                        .endLoadBalancer()
+                            .editLoadBalancer()
+                                .withBootstrapAddress("$(virtualClusterName)." + nipIoBase)
+                                .withAdvertisedBrokerAddressPattern("broker-$(nodeId).$(virtualClusterName)." + nipIoBase)
+                            .endLoadBalancer()
                         .endSpec()
                         .build());
+        // @formatter:on
+    }
 
-        // The operator folds the reissued Secret and the new ingress addresses into the
-        // VirtualKafkaCluster's referent-checksum, which flows into the proxy Deployment's
-        // pod-template checksum annotation and triggers a rollout. Wait for that checksum to
-        // move on from the one captured before this phase, rather than racing the rollout.
-        awaitDnsResolution(virtualClusterNipIoBase);
-        await().atMost(Duration.ofMinutes(3))
-                .pollInterval(Duration.ofSeconds(5))
-                .until(() -> !Objects.equals(proxyDeploymentChecksum(namespace), checksumBeforeNlbUpdate));
-        DeploymentUtils.waitForDeploymentReady(namespace, Constants.KROXYLICIOUS_PROXY_SIMPLE_NAME);
-
-        // ── Phase 3: send a message and verify PROXY protocol header was parsed ───────────────
-        // The cert's SANs now include virtualClusterNipIoBase and *.<virtualClusterNipIoBase>,
-        // so hostname verification passes against the $(virtualClusterName)-qualified bootstrap address.
-
+    /**
+     * Phase 3: sends a message and verifies the PROXY protocol header was parsed. The cert's SANs
+     * now include {@code virtualClusterNipIoBase} and {@code *.<virtualClusterNipIoBase>}, so
+     * hostname verification passes against the $(virtualClusterName)-qualified bootstrap address.
+     */
+    private void verifyProxyProtocolHeaderInjected(String namespace, String virtualClusterNipIoBase) {
         // Port 9083 is the default client-facing port for LoadBalancer ingress.
         List<EnvVar> tlsEnvVars = KroxyliciousSteps.clientTlsEnvVars(CERT_SECRET_NAME);
         KroxyliciousSteps.produceMessages(namespace, TOPIC_NAME, virtualClusterNipIoBase + ":9083", MESSAGE, 1, tlsEnvVars);
@@ -346,17 +383,17 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
                 .orElseThrow();
     }
 
-    private static void awaitDnsResolution(String hostname) {
-        await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(10))
+    private static InetAddress awaitDnsResolution(String hostname) {
+        return await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(10))
                 .until(() -> {
                     try {
-                        InetAddress.getByName(hostname);
-                        return true;
+                        return Optional.of(InetAddress.getByName(hostname));
                     }
                     catch (UnknownHostException e) {
-                        return false;
+                        return Optional.<InetAddress> empty();
                     }
-                });
+                }, Optional::isPresent)
+                .orElseThrow();
     }
 
     @Nullable
