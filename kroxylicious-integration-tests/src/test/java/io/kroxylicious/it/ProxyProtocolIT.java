@@ -110,7 +110,7 @@ class ProxyProtocolIT {
                 var response = client.get(apiVersionsRequest());
 
                 // Then
-                assertThat(response).succeedsWithin(5, TimeUnit.SECONDS);
+                assertThat(response).succeedsWithin(BaseIT.DEFAULT_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             }
             tester.assertAllMockInteractionsInvoked();
         }
@@ -142,7 +142,7 @@ class ProxyProtocolIT {
             var response = client.get(apiVersionsRequest());
 
             // Then
-            assertThat(response).succeedsWithin(5, TimeUnit.SECONDS);
+            assertThat(response).succeedsWithin(BaseIT.DEFAULT_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             tester.assertAllMockInteractionsInvoked();
         }
     }
@@ -185,7 +185,7 @@ class ProxyProtocolIT {
 
             // When
             try (var client = KafkaClient.withProxyProtocol(bootstrap.host(), bootstrap.port(), msg)) {
-                assertThat(client.get(apiVersionsRequest())).succeedsWithin(5, TimeUnit.SECONDS);
+                assertThat(client.get(apiVersionsRequest())).succeedsWithin(BaseIT.DEFAULT_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             }
             tester.assertAllMockInteractionsInvoked();
 
@@ -222,7 +222,7 @@ class ProxyProtocolIT {
                     ApiVersionsRequestData.HIGHEST_SUPPORTED_VERSION, new ApiVersionsResponseData()));
 
             // When
-            assertThat(client.get(apiVersionsRequest())).succeedsWithin(5, TimeUnit.SECONDS);
+            assertThat(client.get(apiVersionsRequest())).succeedsWithin(BaseIT.DEFAULT_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             tester.assertAllMockInteractionsInvoked();
 
             // Then
@@ -250,7 +250,7 @@ class ProxyProtocolIT {
                 var response = client.get(apiVersionsRequest());
 
                 // Then
-                assertThat(response).succeedsWithin(5, TimeUnit.SECONDS);
+                assertThat(response).succeedsWithin(BaseIT.DEFAULT_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             }
             tester.assertAllMockInteractionsInvoked();
         }
@@ -282,7 +282,7 @@ class ProxyProtocolIT {
             var response = client.get(apiVersionsRequest());
 
             // Then
-            assertThat(response).succeedsWithin(5, TimeUnit.SECONDS);
+            assertThat(response).succeedsWithin(BaseIT.DEFAULT_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             tester.assertAllMockInteractionsInvoked();
         }
     }
