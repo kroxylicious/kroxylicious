@@ -75,6 +75,15 @@ public class CorrelationManager {
     }
 
     /**
+     * TEMPORARY diagnostic accessor for the PROXY protocol flake investigation.
+     *
+     * @return the number of requests still awaiting a response
+     */
+    int pendingCount() {
+        return brokerRequests.size();
+    }
+
+    /**
      * A record for which responses should be decoded, together with their
      * API key and version.
      *
