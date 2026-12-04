@@ -107,10 +107,12 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/kroxylicious-systemtests/src/main/resources/helm_cert_manager_overrides.yaml/"
+        "/kroxylicious-systemtests/src/main/resources/helm_cert_manager_overrides.yaml/",
+        "/kroxylicious-kubernetes/kroxylicious-operator/packaging/examples/[^/]+/README\\.md/"
       ],
       "matchStrings": [
-        "tag:.*(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+        "tag:.*(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "cert-manager/cert-manager/releases/download/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/cert-manager\\.yaml"
       ],
       "depNameTemplate": "cert-manager/cert-manager",
       "datasourceTemplate": "github-releases"
@@ -192,7 +194,7 @@
         "/DEV_GUIDE.md/"
       ],
       "matchStrings": [
-        "(?<depName>curlimages/curl):(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+        "(?<depName>quay.io/kroxylicious/jose4j):(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
     },
@@ -200,7 +202,17 @@
       "customType": "regex",
       "managerFilePatterns": [
         "/kroxylicious-systemtests/src/main/java/io/kroxylicious/systemtests/Environment.java/",
-        "/kroxylicious-test-images/pom.xml/"
+        "/DEV_GUIDE.md/"
+      ],
+      "matchStrings": [
+        "(?<depName>curlimages/curl):(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/kroxylicious-systemtests/src/main/java/io/kroxylicious/systemtests/Environment.java/"
       ],
       "matchStrings": [
         // For strimzi test clients we cannot add the digest because it depends on kafka version and it is calculated on runtime
