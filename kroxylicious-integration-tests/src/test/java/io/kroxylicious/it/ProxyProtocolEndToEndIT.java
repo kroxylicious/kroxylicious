@@ -12,9 +12,11 @@ import java.util.concurrent.TimeUnit;
 import org.apache.kafka.common.message.ApiVersionsRequestData;
 import org.apache.kafka.common.message.ApiVersionsResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
+import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.DockerClientFactory;
@@ -26,6 +28,7 @@ import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
 
 import io.github.nettyplus.leakdetector.junit.NettyLeakDetectorExtension;
+import io.github.sambarker.logsquelcher.LogSquelcherExtension;
 
 import io.kroxylicious.it.testplugins.ClientAddressRecordingFilter;
 import io.kroxylicious.it.testplugins.ClientAddressRecordingFilter.Observation;
@@ -57,8 +60,15 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
  * tests the same feature using a modified client that injects raw PROXY protocol bytes directly.
  */
 @ExtendWith(NettyLeakDetectorExtension.class)
+@ExtendWith(LogSquelcherExtension.class)
 @EnabledIf(value = "isDockerAvailable", disabledReason = "docker unavailable")
 class ProxyProtocolEndToEndIT {
+
+    @RegisterExtension
+    static final Log4j2LevelOverridingExtension LEVEL_OVERRIDE = new Log4j2LevelOverridingExtension(
+            Level.TRACE,
+            "io.kroxylicious.proxy.internal",
+            "io.kroxylicious.testing.integration.client");
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ProxyProtocolEndToEndIT.class);
 

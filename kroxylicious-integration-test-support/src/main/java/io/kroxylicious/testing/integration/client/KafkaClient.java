@@ -392,14 +392,25 @@ public final class KafkaClient implements AutoCloseable {
 
         @Override
         public void channelActive(ChannelHandlerContext ctx) {
+            LOGGER.atDebug()
+                    .addKeyValue("channel", ctx.channel())
+                    .addKeyValue("proxyMessage", proxyMessage)
+                    .log("Writing PROXY protocol preamble");
             ctx.writeAndFlush(proxyMessage).addListener(writeFuture -> {
                 ctx.pipeline().remove(HAProxyMessageEncoder.class);
                 ctx.pipeline().remove(this);
                 if (writeFuture.isSuccess()) {
+                    LOGGER.atDebug()
+                            .addKeyValue("channel", ctx.channel())
+                            .log("PROXY protocol preamble written, firing channelActive downstream");
                     ctx.fireChannelActive();
                     phaseFuture.complete(null);
                 }
                 else {
+                    LOGGER.atWarn()
+                            .addKeyValue("channel", ctx.channel())
+                            .setCause(writeFuture.cause())
+                            .log("Failed to write PROXY protocol preamble");
                     phaseFuture.completeExceptionally(writeFuture.cause());
                 }
             });
