@@ -21,7 +21,7 @@ Before applying this example, you must have:
 3. **Apache Kafka CLI tools** (`kafka-console-producer.sh`, `kafka-console-consumer.sh`) installed, for the [Testing the Setup](#testing-the-setup) step
 4. **cert-manager** deployed:
    ```shell
-   kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.17.2/cert-manager.yaml
+   kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml
    kubectl wait deployment/cert-manager-webhook --for=condition=Available=True --timeout=300s -n cert-manager
    ```
 5. **Strimzi** deployed and watching the `kafka` namespace:
@@ -177,5 +177,5 @@ kubectl delete -f 'https://strimzi.io/install/latest?namespace=kafka' -n kafka
 kubectl delete namespace kafka
 
 # cert-manager
-kubectl delete -f https://github.com/cert-manager/cert-manager/releases/download/v1.17.2/cert-manager.yaml
+kubectl delete -f https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml
 ```
