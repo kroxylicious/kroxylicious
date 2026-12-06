@@ -971,7 +971,7 @@
                     <artifactId>jbang-maven-plugin</artifactId>
                     <version>0.0.8</version>
                     <configuration>
-                        <jbangVersion>0.143.0</jbangVersion>
+                        <jbangVersion>0.144.0</jbangVersion>
                     </configuration>
                 </plugin>
                 <plugin>
