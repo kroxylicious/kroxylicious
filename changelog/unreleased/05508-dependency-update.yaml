@@ -1,0 +1,4 @@
+title: "build(deps): bump com.azure:azure-security-keyvault-keys from 4.11.3 to 4.13.0"
+type: build
+merge_requests:
+  - 5508
