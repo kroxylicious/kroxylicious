@@ -192,6 +192,30 @@ class KafkaProxyNetworkPolicyReconcilerTest {
     }
 
     @Test
+    void shouldReportConsistentStatusWhenProxyMissingDespiteResolvableIngress() {
+        // Given
+        KafkaProxyIngress ingress = clusterIpIngress("ingress", PROXY_NAME, true);
+        KafkaProxyNetworkPolicy policy = policyWithIngress("policy", PROXY_NAME, "ingress", List.of());
+        ContextStub context = context().declaredIngresses(ingress).allProxyIngresses(ingress);
+
+        // When
+        KafkaProxyNetworkPolicyStatus status = reconcileStatus(policy, context.build());
+
+        // Then
+        conditions(status)
+                .singleOfType(Condition.Type.ResolvedRefs)
+                .isResolvedRefsFalse(Condition.REASON_REFS_NOT_FOUND, "KafkaProxy 'my-proxy' for spec.kafkaProxy.proxyRef.name not found");
+        KafkaProxyNetworkPolicyIngressAssert entry = assertThat(status.getKafkaProxyIngresses())
+                .singleElement(AssertFactory.kafkaProxyNetworkPolicyIngress());
+        entry.conditionList()
+                .singleOfType(Condition.Type.ResolvedRefs)
+                .isResolvedRefsFalse(Condition.REASON_REFS_NOT_FOUND, "KafkaProxy 'my-proxy' for spec.kafkaProxy.proxyRef.name not found");
+        entry.conditionList()
+                .singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INVALID, "Other conditions prevent the resource being acceptable.");
+    }
+
+    @Test
     void shouldReportServiceNotReachableViaVirtualKafkaCluster() {
         // Given
         KafkaService service = bootstrapService("service", true);
