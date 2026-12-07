@@ -212,6 +212,18 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
+        "/kroxylicious-systemtests/src/main/java/io/kroxylicious/systemtests/Environment.java/",
+        "/DEV_GUIDE.md/"
+      ],
+      "matchStrings": [
+        // Latest released operator, the starting point of OperatorUpgradeST
+        "(?<depName>quay.io/kroxylicious/operator):(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
         "/kroxylicious-systemtests/src/main/java/io/kroxylicious/systemtests/Environment.java/"
       ],
       "matchStrings": [

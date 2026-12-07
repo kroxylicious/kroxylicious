@@ -25,4 +25,9 @@ public final class TestTags {
      * Tag for test suites that run admission webhook related tests.
      */
     public static final String ADMISSION_WEBHOOK = "admissionWebhook";
+
+    /**
+     * Tag for test suites that verify upgrading the operator from a previously released version.
+     */
+    public static final String UPGRADE = "upgrade";
 }
