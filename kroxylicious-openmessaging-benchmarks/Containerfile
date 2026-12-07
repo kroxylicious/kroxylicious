@@ -13,7 +13,7 @@
 ARG OMB_COMMIT=85599891321cafa2fb7065a63f009b4bb5374288
 
 # ---------- Stage 1: build ----------
-FROM registry.access.redhat.com/ubi9/openjdk-21:1.24-5.1795165348@sha256:dd6e02fb23225cc864dc6acae8a456bcf94432f7583c786c2b6de6fc2b5cab3d AS builder
+FROM registry.access.redhat.com/ubi9/openjdk-21:1.24-5.1795613463@sha256:162d1e84527f54ac915ad03cc699de7e4b5f0c490e3ed6956615d0e9034dcb47 AS builder
 USER root
 
 ARG OMB_COMMIT
