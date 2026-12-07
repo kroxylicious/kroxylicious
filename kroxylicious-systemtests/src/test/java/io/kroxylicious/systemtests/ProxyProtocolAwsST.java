@@ -34,7 +34,6 @@ import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.NodeSpec;
 import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.ServiceStatus;
-import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
@@ -397,22 +396,22 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
                 .until(() -> kubeClient().getClient().apps().deployments()
                         .inNamespace(namespace).withName(deploymentName).get() != null);
 
-        Deployment current = kubeClient().getClient().apps().deployments()
-                .inNamespace(namespace).withName(deploymentName).get();
-
-        Deployment modified = new DeploymentBuilder(current)
-                .editSpec().editTemplate().editSpec().editFirstContainer()
-                .addAllToEnv(List.of(
-                        new EnvVarBuilder()
-                                .withName("KROXYLICIOUS_LOG_FORMAT").withValue("json").build(),
-                        new EnvVarBuilder()
-                                .withName("KROXYLICIOUS_APP_LOG_LEVEL").withValue("DEBUG").build()))
-                .endContainer().endSpec().endTemplate().endSpec()
-                .build();
-
+        // Build the modified Deployment from whatever edit() fetches immediately before patching,
+        // not from an earlier, separately-fetched snapshot - otherwise a concurrent operator
+        // reconcile landing between the two reads would be silently overwritten by this patch.
+        // @formatter:off
         kubeClient().getClient().apps().deployments()
                 .inNamespace(namespace).withName(deploymentName)
-                .edit(ignored -> modified);
+                .edit(current -> new DeploymentBuilder(current)
+                        .editSpec().editTemplate().editSpec().editFirstContainer()
+                            .addAllToEnv(List.of(
+                                    new EnvVarBuilder()
+                                            .withName("KROXYLICIOUS_LOG_FORMAT").withValue("json").build(),
+                                    new EnvVarBuilder()
+                                            .withName("KROXYLICIOUS_APP_LOG_LEVEL").withValue("DEBUG").build()))
+                            .endContainer().endSpec().endTemplate().endSpec()
+                        .build());
+        // @formatter:on
 
         DeploymentUtils.waitForDeploymentReady(namespace, deploymentName);
     }
