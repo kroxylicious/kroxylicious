@@ -144,24 +144,27 @@ public class PortIdentifiesNodeIdentificationStrategy
         }
         this.computedNodeIdRanges = namedRanges;
         this.exclusivePorts = Collections.unmodifiableSet(computeExclusivePorts(bootstrapAddress));
-        findInvalidHosts(bootstrapAddress, this.computedAdvertisedBrokerAddressPattern, nodeIdToPort.keySet())
-                .forEach(problem -> LOGGER.atWarn()
-                        .addKeyValue("error", problem)
-                        .log("gateway address is not a valid hostname and will be rejected in a future release"));
     }
 
     /**
      * Finds the first invalid bootstrap host and the first invalid broker host.
      * These are logged rather than rejected because this strategy did not check hosts before;
      * they will be rejected in a future release.
+     *
+     * @param bootstrapAddress the configured bootstrap address
+     * @param advertisedBrokerAddressPattern the configured pattern, or null if none was configured: the brokers then use the bootstrap host,
+     *        which is already checked
+     * @param nodeIds the node ids to check the pattern with
+     * @return a message for each problem found, at most one for the bootstrap address and one for the brokers
      */
-    static List<String> findInvalidHosts(HostPort bootstrapAddress, String advertisedBrokerAddressPattern, Set<Integer> nodeIds) {
+    static List<String> findInvalidHosts(HostPort bootstrapAddress, @Nullable String advertisedBrokerAddressPattern, Set<Integer> nodeIds) {
         Optional<String> invalidBootstrapHost = describeInvalidHost(BOOTSTRAP_ADDRESS_SETTING, bootstrapAddress.toString(), null, bootstrapAddress.host());
-        Optional<String> invalidBrokerHost = nodeIds.stream().sorted()
-                .map(nodeId -> BrokerAddressPatternUtils.replaceLiteralNodeId(advertisedBrokerAddressPattern, nodeId))
-                .distinct()
-                .flatMap(host -> describeInvalidHost(ADVERTISED_BROKER_ADDRESS_PATTERN_SETTING, advertisedBrokerAddressPattern, null, host).stream())
-                .findFirst();
+        Optional<String> invalidBrokerHost = Optional.ofNullable(advertisedBrokerAddressPattern)
+                .flatMap(pattern -> nodeIds.stream().sorted()
+                        .map(nodeId -> BrokerAddressPatternUtils.replaceLiteralNodeId(pattern, nodeId))
+                        .distinct()
+                        .flatMap(host -> describeInvalidHost(ADVERTISED_BROKER_ADDRESS_PATTERN_SETTING, pattern, null, host).stream())
+                        .findFirst());
         return Stream.of(invalidBootstrapHost, invalidBrokerHost).flatMap(Optional::stream).toList();
     }
 
@@ -294,6 +297,11 @@ public class PortIdentifiesNodeIdentificationStrategy
 
     @Override
     public NodeIdentificationStrategy buildStrategy(String clusterName) {
+        findInvalidHosts(bootstrapAddress, advertisedBrokerAddressPattern, nodeIdToPort.keySet())
+                .forEach(problem -> LOGGER.atWarn()
+                        .addKeyValue("virtualCluster", clusterName)
+                        .addKeyValue("error", problem)
+                        .log("gateway address is not a valid hostname and will be rejected in a future release"));
         return new Strategy();
     }
 

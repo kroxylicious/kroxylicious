@@ -108,10 +108,24 @@ class PortIdentifiesNodeIdentificationStrategyTest {
         var bootstrapAddress = HostPort.parse(bootstrap);
 
         // When
-        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(bootstrapAddress, bootstrapAddress.host(), DEFAULT_NODE_IDS);
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(bootstrapAddress, null, DEFAULT_NODE_IDS);
 
         // Then
         assertThat(invalidHosts).isEmpty();
+    }
+
+    @Test
+    void shouldReportInvalidBootstrapHostOnceWhenBrokersDefaultToIt() {
+        // Given
+        var bootstrapAddress = HostPort.parse("kafka_proxy:9092");
+
+        // When
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(bootstrapAddress, null, DEFAULT_NODE_IDS);
+
+        // Then
+        assertThat(invalidHosts).singleElement(STRING)
+                .contains("bootstrapAddress")
+                .doesNotContain("advertisedBrokerAddressPattern");
     }
 
     @ParameterizedTest
@@ -195,10 +209,10 @@ class PortIdentifiesNodeIdentificationStrategyTest {
     @Test
     void shouldAcceptInvalidHostsForNowSoExistingConfigurationsKeepWorking() {
         // Given
-        var bootstrapAddress = HostPort.parse("kafka_proxy:9092");
+        var config = new PortIdentifiesNodeIdentificationStrategy(HostPort.parse("kafka_proxy:9092"), "broker_$(nodeId).kafka.", null, null);
 
         // When / Then
-        assertThatCode(() -> new PortIdentifiesNodeIdentificationStrategy(bootstrapAddress, "broker_$(nodeId).kafka.", null, null))
+        assertThatCode(() -> config.buildStrategy("cluster"))
                 .doesNotThrowAnyException();
     }
 
