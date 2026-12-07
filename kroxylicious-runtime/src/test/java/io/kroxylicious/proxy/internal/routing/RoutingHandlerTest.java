@@ -566,7 +566,6 @@ class RoutingHandlerTest {
     @Test
     void topLevel_shouldHandleRouterCompletionOnEventLoopWhenRouterCompletesOffEventLoop() throws Exception {
         // Given
-        var completionThread = captureRoutedRequestCompleteThread();
         var pendingFuture = routeOnEventLoop(topLevelHandlerWithRoute(DEFAULT_ROUTE), produceFrame(CORRELATION_ID));
 
         // When
@@ -574,7 +573,6 @@ class RoutingHandlerTest {
 
         // Then
         assertClientChannelUsedOnlyOnEventLoop();
-        assertHandledOnEventLoop(completionThread.get());
         assertThat(writtenCorrelationIds).containsExactly(CORRELATION_ID);
     }
 
@@ -596,13 +594,12 @@ class RoutingHandlerTest {
     @Test
     void topLevel_shouldHandleRouterCompletionInlineWhenRouterCompletesOnEventLoop() throws Exception {
         // Given
-        var completionThread = captureRoutedRequestCompleteThread();
         var pendingFuture = routeOnEventLoop(topLevelHandlerWithRoute(DEFAULT_ROUTE), produceFrame(CORRELATION_ID));
 
         // When
         var handledBeforeCompleteReturned = eventLoop.submit(() -> {
             pendingFuture.complete(produceResponse());
-            return completionThread.get() != null;
+            return !clientChannelCallThreads.isEmpty() && clientChannelCallThreads.stream().allMatch(eventLoop::inEventLoop);
         }).get(5, TimeUnit.SECONDS);
 
         // Then
@@ -614,15 +611,15 @@ class RoutingHandlerTest {
     @Test
     void topLevel_shouldHandleOobRouterCompletionOnEventLoopWhenRouterCompletesOffEventLoop() throws Exception {
         // Given
-        var completionThread = captureRoutedRequestCompleteThread();
         var promise = new CompletableFuture<ProduceResponseData>();
+        var completionThread = promise.handle((response, error) -> Thread.currentThread());
         var routerFuture = routeOnEventLoop(topLevelHandlerWithRoute(DEFAULT_ROUTE), oobProduceFrame(CORRELATION_ID, promise, DEFAULT_ROUTE));
 
         // When
         completeOffEventLoop(() -> routerFuture.complete(oobErrorResponse()));
 
         // Then
-        assertHandledOnEventLoop(completionThread.get());
+        assertHandledOnEventLoop(completionThread.get(5, TimeUnit.SECONDS));
         assertThat(promise).failsWithin(Duration.ofSeconds(5))
                 .withThrowableOfType(ExecutionException.class)
                 .withMessageContaining("oob-error");
