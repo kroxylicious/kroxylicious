@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+import org.awaitility.core.ConditionTimeoutException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -407,22 +408,46 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
     }
 
     private static String awaitNlbHostname(String namespace, String serviceName) {
-        return await()
-                .atMost(Duration.ofMinutes(5))
-                .pollInterval(Duration.ofSeconds(15))
-                .until(
-                        () -> Optional.ofNullable(kubeClient().getClient().services()
-                                .inNamespace(namespace).withName(serviceName).get())
-                                .map(Service::getStatus)
-                                .map(ServiceStatus::getLoadBalancer)
-                                .map(LoadBalancerStatus::getIngress)
-                                .filter(list -> !list.isEmpty())
-                                .map(list -> list.get(0).getHostname())
-                                .filter(h -> h != null && !h.isBlank()),
-                        Optional::isPresent)
-                .orElseThrow();
+        try {
+            return await()
+                    .atMost(Duration.ofMinutes(5))
+                    .pollInterval(Duration.ofSeconds(15))
+                    .until(
+                            () -> Optional.ofNullable(kubeClient().getClient().services()
+                                    .inNamespace(namespace).withName(serviceName).get())
+                                    .map(Service::getStatus)
+                                    .map(ServiceStatus::getLoadBalancer)
+                                    .map(LoadBalancerStatus::getIngress)
+                                    .filter(list -> !list.isEmpty())
+                                    .map(list -> list.get(0).getHostname())
+                                    .filter(h -> h != null && !h.isBlank()),
+                            Optional::isPresent)
+                    .orElseThrow();
+        }
+        catch (ConditionTimeoutException e) {
+            // isAwsCluster() only checks node providerIDs, which says nothing about whether a working
+            // AWS Load Balancer Controller is actually installed and able to provision an NLB. Surface
+            // the Service's current status rather than a bare timeout, so a missing/broken controller
+            // is obvious from the failure rather than requiring separate investigation.
+            Service service = kubeClient().getClient().services().inNamespace(namespace).withName(serviceName).get();
+            throw new IllegalStateException(
+                    ("Timed out waiting for Service '%s' in namespace '%s' to be assigned an NLB hostname. This usually means "
+                            + "the AWS Load Balancer Controller is missing or failing to provision a LoadBalancer, even though the "
+                            + "cluster reports an aws:// node providerID. Current Service status: %s")
+                            .formatted(serviceName, namespace, service == null ? "<Service not found>" : service.getStatus()),
+                    e);
+        }
     }
 
+    /**
+     * Resolves the NLB hostname to an IP address from within the test JVM. This requires the test
+     * runner itself to have network access to the NLB: for an internet-facing NLB this is no extra
+     * requirement, but for an internal NLB (common on ROSA, where
+     * {@code service.beta.kubernetes.io/aws-load-balancer-scheme} defaults to {@code internal}),
+     * {@code internal-*.elb.*} hostnames only resolve from inside the VPC - this test must then be
+     * run from a host with VPC connectivity (e.g. a bastion, VPN, or a runner inside the cluster's
+     * VPC), rather than resolving it from somewhere else.
+     */
     private static InetAddress awaitDnsResolution(String hostname) {
         return await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(10))
                 .until(() -> {
