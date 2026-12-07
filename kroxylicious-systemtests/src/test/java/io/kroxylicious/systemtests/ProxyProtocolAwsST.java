@@ -80,10 +80,9 @@ import static org.awaitility.Awaitility.await;
  * <ul>
  *     <li>An AWS cluster with a working AWS Load Balancer Controller able to provision an NLB for
  *     a {@code LoadBalancer} Service.</li>
- *     <li>If the provisioned NLB is internal (the AWS Load Balancer Controller's default), the
- *     test runner itself needs network access to resolve its {@code internal-*.elb.*} hostname -
- *     e.g. a bastion, VPN, or a runner inside the cluster's VPC. An internet-facing NLB has no
- *     such requirement.</li>
+ *     <li>If the provisioned NLB is internal, the test runner itself needs network access to resolve
+ *     its {@code internal-*.elb.*} hostname - e.g. a bastion, VPN, or a runner inside the cluster's VPC.
+ *     An internet-facing NLB has no such requirement.</li>
  * </ul>
  */
 @Tag(OPERATOR)
@@ -453,16 +452,26 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
      * inside the VPC - this test must then be run from a host with VPC connectivity.
      */
     private static InetAddress awaitDnsResolution(String hostname) {
-        return await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(10))
-                .until(() -> {
-                    try {
-                        return Optional.of(InetAddress.getByName(hostname));
-                    }
-                    catch (UnknownHostException e) {
-                        return Optional.<InetAddress> empty();
-                    }
-                }, Optional::isPresent)
-                .orElseThrow();
+        try {
+            return await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(10))
+                    .until(() -> {
+                        try {
+                            return Optional.of(InetAddress.getByName(hostname));
+                        }
+                        catch (UnknownHostException e) {
+                            return Optional.<InetAddress> empty();
+                        }
+                    }, Optional::isPresent)
+                    .orElseThrow();
+        }
+        catch (ConditionTimeoutException e) {
+            throw new IllegalStateException(
+                    ("Timed out resolving NLB hostname '%s' from the test runner. If this is an internal NLB "
+                            + "(internal-*.elb.*), it only resolves from inside the NLB's VPC - run this test from a "
+                            + "host with VPC connectivity (e.g. a bastion or VPN) rather than from an arbitrary network.")
+                            .formatted(hostname),
+                    e);
+        }
     }
 
     @Nullable
