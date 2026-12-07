@@ -294,6 +294,10 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
         String clientAddress = jsonNode.path("clientAddress").asText();
         String peerAddress = jsonNode.path("peerAddress").asText();
 
+        assertThat(peerAddress)
+                .as("peerAddress (the NLB hop) must be non-empty")
+                .isNotEmpty();
+
         assertThat(clientAddress)
                 .as("clientAddress (from PROXY v2 header) must be non-empty")
                 .isNotEmpty()
