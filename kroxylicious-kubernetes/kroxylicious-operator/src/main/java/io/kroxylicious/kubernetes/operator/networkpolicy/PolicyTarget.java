@@ -22,6 +22,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
  * @param <T> the type of target, such as a {@code KafkaProxyIngress}, {@code KafkaService} or
  *            {@code KafkaProtocolFilter}
  */
+@SuppressWarnings("java:S2326") // TODO(pr-5b): remove the unused type parameter with the PolicyTarget hierarchy cleanup
 public sealed interface PolicyTarget<T extends HasMetadata>
         permits ErrorPolicyTarget, IngressPolicyTarget, KafkaServicePolicyTarget, FilterPolicyTarget {
 

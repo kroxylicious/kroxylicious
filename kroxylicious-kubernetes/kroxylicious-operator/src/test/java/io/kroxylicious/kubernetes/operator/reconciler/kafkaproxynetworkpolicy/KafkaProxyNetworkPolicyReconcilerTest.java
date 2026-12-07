@@ -60,7 +60,6 @@ import static io.kroxylicious.kubernetes.operator.reconciler.kafkaproxynetworkpo
 import static io.kroxylicious.kubernetes.operator.reconciler.kafkaproxynetworkpolicy.KafkaProxyNetworkPolicyReconciler.SERVICE_EVENT_SOURCE_NAME;
 import static io.kroxylicious.kubernetes.operator.reconciler.kafkaproxynetworkpolicy.KafkaProxyNetworkPolicyReconciler.VIRTUAL_KAFKA_CLUSTERS_EVENT_SOURCE_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -721,22 +720,22 @@ class KafkaProxyNetworkPolicyReconcilerTest {
         @SuppressWarnings("unchecked")
         Context<KafkaProxyNetworkPolicy> build() {
             Context<KafkaProxyNetworkPolicy> context = mock(Context.class);
-            when(context.getSecondaryResource(eq(KafkaProxy.class), eq(PROXY_EVENT_SOURCE_NAME))).thenReturn(proxy);
-            when(context.getSecondaryResourcesAsStream(eq(KafkaProxyIngress.class), eq(INGRESS_EVENT_SOURCE_NAME)))
+            when(context.getSecondaryResource(KafkaProxy.class, PROXY_EVENT_SOURCE_NAME)).thenReturn(proxy);
+            when(context.getSecondaryResourcesAsStream(KafkaProxyIngress.class, INGRESS_EVENT_SOURCE_NAME))
                     .thenAnswer(invocation -> declaredIngresses.stream());
-            when(context.getSecondaryResourcesAsStream(eq(KafkaService.class), eq(SERVICE_EVENT_SOURCE_NAME)))
+            when(context.getSecondaryResourcesAsStream(KafkaService.class, SERVICE_EVENT_SOURCE_NAME))
                     .thenAnswer(invocation -> declaredServices.stream());
-            when(context.getSecondaryResourcesAsStream(eq(KafkaProtocolFilter.class), eq(FILTER_EVENT_SOURCE_NAME)))
+            when(context.getSecondaryResourcesAsStream(KafkaProtocolFilter.class, FILTER_EVENT_SOURCE_NAME))
                     .thenAnswer(invocation -> declaredFilters.stream());
-            when(context.getSecondaryResourcesAsStream(eq(KafkaProxyIngress.class), eq(ALL_PROXY_INGRESSES_EVENT_SOURCE_NAME)))
+            when(context.getSecondaryResourcesAsStream(KafkaProxyIngress.class, ALL_PROXY_INGRESSES_EVENT_SOURCE_NAME))
                     .thenAnswer(invocation -> allProxyIngresses.stream());
-            when(context.getSecondaryResourcesAsStream(eq(KafkaService.class), eq(ALL_PROXY_SERVICES_EVENT_SOURCE_NAME)))
+            when(context.getSecondaryResourcesAsStream(KafkaService.class, ALL_PROXY_SERVICES_EVENT_SOURCE_NAME))
                     .thenAnswer(invocation -> allProxyServices.stream());
-            when(context.getSecondaryResourcesAsStream(eq(KafkaProtocolFilter.class), eq(ALL_PROXY_FILTERS_EVENT_SOURCE_NAME)))
+            when(context.getSecondaryResourcesAsStream(KafkaProtocolFilter.class, ALL_PROXY_FILTERS_EVENT_SOURCE_NAME))
                     .thenAnswer(invocation -> allProxyFilters.stream());
-            when(context.getSecondaryResourcesAsStream(eq(VirtualKafkaCluster.class), eq(VIRTUAL_KAFKA_CLUSTERS_EVENT_SOURCE_NAME)))
+            when(context.getSecondaryResourcesAsStream(VirtualKafkaCluster.class, VIRTUAL_KAFKA_CLUSTERS_EVENT_SOURCE_NAME))
                     .thenAnswer(invocation -> clusters.stream());
-            when(context.getSecondaryResourcesAsStream(eq(KafkaProxyNetworkPolicy.class), eq(POLICIES_EVENT_SOURCE_NAME)))
+            when(context.getSecondaryResourcesAsStream(KafkaProxyNetworkPolicy.class, POLICIES_EVENT_SOURCE_NAME))
                     .thenAnswer(invocation -> policies.stream());
             return context;
         }

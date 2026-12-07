@@ -25,6 +25,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaService;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
+import io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxynetworkpolicyspec.KafkaProxy;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
 
 import static io.kroxylicious.kubernetes.operator.ResourcesUtil.namespace;
@@ -115,7 +116,7 @@ final class KafkaProxyNetworkPolicyEventSourceMappers {
     static String proxyName(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy) {
         return Optional.ofNullable(kafkaProxyNetworkPolicy.getSpec())
                 .map(spec -> spec.getKafkaProxy())
-                .map(proxy -> proxy.getProxyRef())
+                .map(KafkaProxy::getProxyRef)
                 .map(ProxyRef::getName)
                 .orElse(null);
     }

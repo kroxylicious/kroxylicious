@@ -90,6 +90,9 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
 
     private static final Logger LOGGER = LoggerFactory.getLogger(KafkaProxyNetworkPolicyReconciler.class);
     private static final String UNKNOWN_REF_NAME = "<unknown>";
+    private static final String KAFKA_PROXY_INGRESS_KIND = "KafkaProxyIngress";
+    private static final String KAFKA_SERVICE_KIND = "KafkaService";
+    private static final String KAFKA_PROTOCOL_FILTER_KIND = "KafkaProtocolFilter";
 
     /** Event source name for the {@code KafkaProxy} named by {@code spec.kafkaProxy.proxyRef}. */
     static final String PROXY_EVENT_SOURCE_NAME = "proxy";
@@ -234,17 +237,17 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
         List<EntryResult<KafkaProxyIngress>> ingressResults = resolveEntries(
                 context, KafkaProxyIngress.class, INGRESS_EVENT_SOURCE_NAME,
                 new EntryList<>(ingressEntries(kafkaProxyNetworkPolicy), KafkaProxyIngresses::getIngressRef,
-                        "kafkaProxyIngresses", "ingressRef", "KafkaProxyIngress"),
+                        "kafkaProxyIngresses", "ingressRef", KAFKA_PROXY_INGRESS_KIND),
                 (ingress, path) -> PolicyTargets.targetForIngress(ingress, proxyName, path));
         List<EntryResult<KafkaService>> serviceResults = resolveEntries(
                 context, KafkaService.class, SERVICE_EVENT_SOURCE_NAME,
                 new EntryList<>(serviceEntries(kafkaProxyNetworkPolicy), KafkaServices::getServiceRef,
-                        "kafkaServices", "serviceRef", "KafkaService"),
+                        "kafkaServices", "serviceRef", KAFKA_SERVICE_KIND),
                 (service, path) -> PolicyTargets.targetForService(service, reachableServiceNames, proxyName, path));
         List<EntryResult<KafkaProtocolFilter>> filterResults = resolveEntries(
                 context, KafkaProtocolFilter.class, FILTER_EVENT_SOURCE_NAME,
                 new EntryList<>(filterEntries(kafkaProxyNetworkPolicy), KafkaProtocolFilters::getFilterRef,
-                        "kafkaProtocolFilters", "filterRef", "KafkaProtocolFilter"),
+                        "kafkaProtocolFilters", "filterRef", KAFKA_PROTOCOL_FILTER_KIND),
                 (filter, path) -> PolicyTargets.targetForFilter(filter, reachableFilterNames, proxyName, path));
 
         Optional<String> conflictingPolicyName = conflictingPolicyName(kafkaProxyNetworkPolicy, context);
@@ -253,9 +256,8 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
         List<String> missingTargets = missingTargets(context, ingressResults, serviceResults, filterResults);
 
         Condition resolvedRefs = resolvedRefsCondition(kafkaProxyNetworkPolicy, proxyOpt, ingressResults, serviceResults, filterResults);
-        Condition accepted = acceptedCondition(kafkaProxyNetworkPolicy, resolvedRefs, conflictingPolicyName, duplicateEntry, ingressResults, serviceResults,
-                filterResults,
-                missingTargets);
+        List<EntryResult<?>> allEntryResults = allResults(ingressResults, serviceResults, filterResults).toList();
+        Condition accepted = acceptedCondition(kafkaProxyNetworkPolicy, resolvedRefs, conflictingPolicyName, duplicateEntry, allEntryResults, missingTargets);
 
         var ingressStatuses = buildIngressStatuses(kafkaProxyNetworkPolicy, proxyOpt, ingressResults, duplicates.ingressNames());
         var serviceStatuses = buildServiceStatuses(kafkaProxyNetworkPolicy, proxyOpt, serviceResults, duplicates.serviceNames());
@@ -339,9 +341,7 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
                                         Condition resolvedRefs,
                                         Optional<String> conflictingPolicyName,
                                         Optional<String> duplicateEntry,
-                                        List<EntryResult<KafkaProxyIngress>> ingressResults,
-                                        List<EntryResult<KafkaService>> serviceResults,
-                                        List<EntryResult<KafkaProtocolFilter>> filterResults,
+                                        List<EntryResult<?>> allResults,
                                         List<String> missingTargets) {
         if (conflictingPolicyName.isPresent()) {
             String proxyName = KafkaProxyNetworkPolicyEventSourceMappers.proxyName(kafkaProxyNetworkPolicy);
@@ -358,7 +358,7 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
             return statusFactory.newFalseCondition(kafkaProxyNetworkPolicy, Condition.Type.Accepted,
                     Condition.REASON_INVALID, duplicateEntry.get());
         }
-        Optional<PolicyTarget.ReasonMessage> targetIssue = allResults(ingressResults, serviceResults, filterResults)
+        Optional<PolicyTarget.ReasonMessage> targetIssue = allResults.stream()
                 .map(result -> result.validateAccepted(kafkaProxyNetworkPolicy))
                 .flatMap(Optional::stream)
                 .findFirst();
@@ -437,11 +437,11 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
 
     private static Optional<String> duplicateEntryMessage(DuplicateTargets duplicates) {
         return duplicates.firstIngressName()
-                .map(name -> "spec.kafkaProxyIngresses contains more than one entry for KafkaProxyIngress '%s'".formatted(name))
+                .map("spec.kafkaProxyIngresses contains more than one entry for KafkaProxyIngress '%s'"::formatted)
                 .or(() -> duplicates.firstServiceName()
-                        .map(name -> "spec.kafkaServices contains more than one entry for KafkaService '%s'".formatted(name)))
+                        .map("spec.kafkaServices contains more than one entry for KafkaService '%s'"::formatted))
                 .or(() -> duplicates.firstFilterName()
-                        .map(name -> "spec.kafkaProtocolFilters contains more than one entry for KafkaProtocolFilter '%s'".formatted(name)));
+                        .map("spec.kafkaProtocolFilters contains more than one entry for KafkaProtocolFilter '%s'"::formatted));
     }
 
     private static Set<String> duplicateNames(List<String> names) {
@@ -467,18 +467,18 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
                                                List<EntryResult<KafkaService>> serviceResults,
                                                List<EntryResult<KafkaProtocolFilter>> filterResults) {
         List<String> missing = new ArrayList<>();
-        addMissing(missing, "KafkaProxyIngress", declaredNames(ingressResults),
+        addMissing(missing, KAFKA_PROXY_INGRESS_KIND, declaredNames(ingressResults),
                 context.getSecondaryResourcesAsStream(KafkaProxyIngress.class, ALL_PROXY_INGRESSES_EVENT_SOURCE_NAME).map(ResourcesUtil::name).toList());
-        addMissing(missing, "KafkaService", declaredNames(serviceResults),
+        addMissing(missing, KAFKA_SERVICE_KIND, declaredNames(serviceResults),
                 context.getSecondaryResourcesAsStream(KafkaService.class, ALL_PROXY_SERVICES_EVENT_SOURCE_NAME).map(ResourcesUtil::name).toList());
-        addMissing(missing, "KafkaProtocolFilter", declaredNames(filterResults),
+        addMissing(missing, KAFKA_PROTOCOL_FILTER_KIND, declaredNames(filterResults),
                 context.getSecondaryResourcesAsStream(KafkaProtocolFilter.class, ALL_PROXY_FILTERS_EVENT_SOURCE_NAME).map(ResourcesUtil::name).toList());
         missing.sort(String::compareTo);
         return missing;
     }
 
-    private static Set<String> declaredNames(List<? extends EntryResult<?>> results) {
-        return results.stream().map(result -> result.refName()).filter(Objects::nonNull).collect(Collectors.toSet());
+    private static <T extends HasMetadata> Set<String> declaredNames(List<EntryResult<T>> results) {
+        return results.stream().map(EntryResult::refName).filter(Objects::nonNull).collect(Collectors.toSet());
     }
 
     private static void addMissing(List<String> missing, String kind, Set<String> declaredNames, List<String> attachedNames) {
@@ -515,7 +515,7 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
                         .withName(result.refName())
                         .endIngressRef()
                         .withConditions(entryConditions(kafkaProxyNetworkPolicy, proxyOpt, result, duplicateNames.contains(result.refName()),
-                                "KafkaProxyIngress", previousConditions.getOrDefault(result.refName(), List.of())))
+                                KAFKA_PROXY_INGRESS_KIND, previousConditions.getOrDefault(result.refName(), List.of())))
                         .build())
                 .toList();
     }
@@ -538,7 +538,7 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
                         .withName(result.refName())
                         .endServiceRef()
                         .withConditions(entryConditions(kafkaProxyNetworkPolicy, proxyOpt, result, duplicateNames.contains(result.refName()),
-                                "KafkaService", previousConditions.getOrDefault(result.refName(), List.of())))
+                                KAFKA_SERVICE_KIND, previousConditions.getOrDefault(result.refName(), List.of())))
                         .build())
                 .toList();
     }
@@ -561,7 +561,7 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
                         .withName(result.refName())
                         .endFilterRef()
                         .withConditions(entryConditions(kafkaProxyNetworkPolicy, proxyOpt, result, duplicateNames.contains(result.refName()),
-                                "KafkaProtocolFilter", previousConditions.getOrDefault(result.refName(), List.of())))
+                                KAFKA_PROTOCOL_FILTER_KIND, previousConditions.getOrDefault(result.refName(), List.of())))
                         .build())
                 .toList();
     }
