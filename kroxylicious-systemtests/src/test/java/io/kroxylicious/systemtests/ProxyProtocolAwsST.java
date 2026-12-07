@@ -76,6 +76,16 @@ import static org.awaitility.Awaitility.await;
  *
  * <p>This test skips automatically on non-AWS clusters (kind, minikube, etc.) by checking that
  * at least one node has an {@code aws://} provider ID.
+ *
+ * <p><strong>Requirements to actually run this test:</strong>
+ * <ul>
+ *     <li>An AWS cluster with a working AWS Load Balancer Controller able to provision an NLB for
+ *     a {@code LoadBalancer} Service.</li>
+ *     <li>If the provisioned NLB is internal (the AWS Load Balancer Controller's default), the
+ *     test runner itself needs network access to resolve its {@code internal-*.elb.*} hostname -
+ *     e.g. a bastion, VPN, or a runner inside the cluster's VPC. An internet-facing NLB has no
+ *     such requirement.</li>
+ * </ul>
  */
 @Tag(OPERATOR)
 class ProxyProtocolAwsST extends AbstractSystemTests {
@@ -426,15 +436,13 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
         }
         catch (ConditionTimeoutException e) {
             // isAwsCluster() only checks node providerIDs, which says nothing about whether a working
-            // AWS Load Balancer Controller is actually installed and able to provision an NLB. Surface
-            // the Service's current status rather than a bare timeout, so a missing/broken controller
-            // is obvious from the failure rather than requiring separate investigation.
-            Service service = kubeClient().getClient().services().inNamespace(namespace).withName(serviceName).get();
+            // AWS Load Balancer Controller is actually installed and able to provision an NLB. Report
+            // that explicitly rather than a bare timeout, so a missing/broken controller is obvious
+            // from the failure rather than requiring separate investigation.
             throw new IllegalStateException(
                     ("Timed out waiting for Service '%s' in namespace '%s' to be assigned an NLB hostname. This usually means "
-                            + "the AWS Load Balancer Controller is missing or failing to provision a LoadBalancer, even though the "
-                            + "cluster reports an aws:// node providerID. Current Service status: %s")
-                            .formatted(serviceName, namespace, service == null ? "<Service not found>" : service.getStatus()),
+                            + "the AWS Load Balancer Controller is missing or failing to provision an ingress address.")
+                            .formatted(serviceName, namespace),
                     e);
         }
     }
@@ -442,11 +450,8 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
     /**
      * Resolves the NLB hostname to an IP address from within the test JVM. This requires the test
      * runner itself to have network access to the NLB: for an internet-facing NLB this is no extra
-     * requirement, but for an internal NLB (common on ROSA, where
-     * {@code service.beta.kubernetes.io/aws-load-balancer-scheme} defaults to {@code internal}),
-     * {@code internal-*.elb.*} hostnames only resolve from inside the VPC - this test must then be
-     * run from a host with VPC connectivity (e.g. a bastion, VPN, or a runner inside the cluster's
-     * VPC), rather than resolving it from somewhere else.
+     * requirement, but for an internal NLB {@code internal-*.elb.*} hostnames only resolve from
+     * inside the VPC - this test must then be run from a host with VPC connectivity.
      */
     private static InetAddress awaitDnsResolution(String hostname) {
         return await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(10))
