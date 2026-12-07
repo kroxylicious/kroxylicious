@@ -214,28 +214,64 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
         String virtualClusterNipIoBase = CLUSTER_NAME + "." + nipIoBase;
         LOGGER.info("NLB hostname {} resolved to {}; using nip.io base {}", nlbHostname, nlbIp, virtualClusterNipIoBase);
 
-        updateCertificateDnsNames(namespace, virtualClusterNipIoBase);
+        Certificate updatedCertificate = updateCertificateDnsNames(namespace, virtualClusterNipIoBase);
         updateIngressAddresses(namespace, nipIoBase);
 
         // The operator folds the reissued Secret and the new ingress addresses into the
-        // VirtualKafkaCluster's referent-checksum, which flows into the proxy Deployment's
-        // pod-template checksum annotation and triggers a rollout. Wait for that checksum to
-        // move on from the one captured before this phase, rather than racing the rollout.
-        await().atMost(Duration.ofMinutes(3))
+        // VirtualKafkaCluster's referent-checksum (VirtualKafkaClusterReconciler#appendSecretsFromCertificateRefs
+        // covers both), which flows into the proxy Deployment's pod-template checksum annotation and
+        // triggers a rollout. But the Certificate update and the ingress update are two independent
+        // triggers, and cert-manager's reissue of the Secret can lag behind the ingress reconcile -
+        // producing two separate checksum changes/rollouts. Waiting for only the first change risks
+        // producing against a pod that is still rolling or still has the old certificate, so wait for
+        // cert-manager to report the reissued certificate material is actually ready, then confirm the
+        // checksum has settled on one value, before declaring the rollout complete.
+        awaitCertificateReady(namespace, updatedCertificate.getMetadata().getGeneration());
+
+        String checksumAfterNlbUpdate = await().atMost(Duration.ofMinutes(3))
                 .pollInterval(Duration.ofSeconds(5))
-                .until(() -> !Objects.equals(proxyDeploymentChecksum(namespace), checksumBeforeNlbUpdate));
+                .until(() -> proxyDeploymentChecksum(namespace), checksum -> !Objects.equals(checksum, checksumBeforeNlbUpdate));
+        await().atMost(Duration.ofSeconds(30))
+                .pollDelay(Duration.ofSeconds(15))
+                .pollInterval(Duration.ofSeconds(5))
+                .until(() -> proxyDeploymentChecksum(namespace), checksum -> Objects.equals(checksum, checksumAfterNlbUpdate));
+
         DeploymentUtils.waitForDeploymentReady(namespace, Constants.KROXYLICIOUS_PROXY_SIMPLE_NAME);
 
         return virtualClusterNipIoBase;
     }
 
     /**
+     * Waits until cert-manager reports the Certificate's {@code Ready} condition as {@code True} with
+     * an {@code observedGeneration} at or past {@code requiredGeneration}, confirming the reissued
+     * certificate material (matching the spec update that produced that generation) is actually ready
+     * in the Secret, rather than racing an in-progress reissuance.
+     */
+    private static void awaitCertificateReady(String namespace, long requiredGeneration) {
+        await().atMost(Duration.ofMinutes(2))
+                .pollInterval(Duration.ofSeconds(5))
+                .until(() -> kubeClient().getClient()
+                        .resources(Certificate.class)
+                        .inNamespace(namespace)
+                        .withName(CERT_SECRET_NAME)
+                        .get()
+                        .getStatus(),
+                        status -> status != null && status.getConditions().stream()
+                                .anyMatch(condition -> "Ready".equals(condition.getType())
+                                        && "True".equals(condition.getStatus())
+                                        && condition.getObservedGeneration() != null
+                                        && condition.getObservedGeneration() >= requiredGeneration));
+    }
+
+    /**
      * Updates the Certificate CR with real nip.io dnsNames; cert-manager reissues into the same
      * Secret. Wildcard {@code *.<base>} covers both the bootstrap and all per-broker addresses.
+     *
+     * @return the updated Certificate, as returned by the API server
      */
-    private static void updateCertificateDnsNames(String namespace, String base) {
+    private static Certificate updateCertificateDnsNames(String namespace, String base) {
         // @formatter:off
-        kubeClient().getClient()
+        return kubeClient().getClient()
                 .resources(Certificate.class)
                 .inNamespace(namespace)
                 .withName(CERT_SECRET_NAME)
