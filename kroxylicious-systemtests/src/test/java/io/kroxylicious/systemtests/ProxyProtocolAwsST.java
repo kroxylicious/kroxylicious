@@ -327,6 +327,8 @@ class ProxyProtocolAwsST extends AbstractSystemTests {
     private void verifyProxyProtocolHeaderInjected(String namespace, String virtualClusterNipIoBase) {
         // Port 9083 is the default client-facing port for LoadBalancer ingress.
         List<EnvVar> tlsEnvVars = KroxyliciousSteps.clientTlsEnvVars(CERT_SECRET_NAME);
+        // NOTE: we take the on-cluster/containerized approach to producing messages for consistency of approach with the other STs.
+        // In a real production use-case, the producer would be off-cluster, after all, that's the whole reason you'd use a LB in the first place.
         KroxyliciousSteps.produceMessages(namespace, TOPIC_NAME, virtualClusterNipIoBase + ":9083", MESSAGE, 1, tlsEnvVars);
 
         List<JsonNode> requestHeaders = getRequestHeaders(namespace);
