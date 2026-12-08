@@ -765,6 +765,7 @@
                                     <exclude>kroxylicious-api/src/main/java/io/kroxylicious/kafka/**</exclude>
                                     <exclude>kroxylicious-api/src/test/java/io/kroxylicious/kafka/**</exclude>
                                     <exclude>kroxylicious-api/etc/asf-license.txt</exclude>
+                                    <exclude>**/in-kpnp-absent.txt</exclude>
                                 </excludes>
                             </licenseSet>
                         </licenseSets>
