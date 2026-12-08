@@ -42,6 +42,10 @@ public class Annotations {
     @VisibleForTesting
     public static final String REFERENT_CHECKSUM_ANNOTATION_KEY = "kroxylicious.io/referent-checksum";
 
+    /** Annotation key for storing the hash of the inputs used to generate {@code NetworkPolicy} resources. */
+    @VisibleForTesting
+    public static final String NETWORK_POLICY_INPUT_HASH_ANNOTATION_KEY = "kroxylicious.io/network-policy-input-hash";
+
     private Annotations() {
     }
 
@@ -87,6 +91,17 @@ public class Annotations {
         }
         Map<String, String> annotations = KubernetesResourceUtil.getOrCreateAnnotations(hasMetadata);
         annotations.put(REFERENT_CHECKSUM_ANNOTATION_KEY, referentChecksum);
+    }
+
+    /**
+     * Adds a `kroxylicious.io/network-policy-input-hash` annotation to the supplied metadata fluent.
+     * @param meta the Metadata fluent builder to add the annotation to
+     * @param inputHash the hash of the inputs used to generate the NetworkPolicy
+     */
+    public static void annotateWithNetworkPolicyInputHash(ObjectMetaFluent<?> meta, String inputHash) {
+        Objects.requireNonNull(meta);
+        Objects.requireNonNull(inputHash);
+        meta.addToAnnotations(NETWORK_POLICY_INPUT_HASH_ANNOTATION_KEY, inputHash);
     }
 
     /**

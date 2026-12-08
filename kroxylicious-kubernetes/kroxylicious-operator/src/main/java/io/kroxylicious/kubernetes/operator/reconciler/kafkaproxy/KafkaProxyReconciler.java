@@ -150,10 +150,13 @@ import static io.kroxylicious.kubernetes.operator.ResourcesUtil.namespace;
                 dependsOn = { KafkaProxyReconciler.CLUSTERS_DEP },
                 activationCondition = IsOpenshiftRouteSupportedActivationCondition.class
         ),
+        // Deliberately not dependsOn(CLUSTERS_DEP): when a proxy has no clusters the config
+        // precondition is false, and JOSDK deletes the resources of dependents downstream of it.
+        // Proxy-level policies must survive that transition; target policies are pruned by the
+        // dependent resource itself.
         @Dependent(
                 name = KafkaProxyReconciler.NETWORK_POLICIES_DEP,
-                type = NetworkPolicyDependentResource.class,
-                dependsOn = { KafkaProxyReconciler.CLUSTERS_DEP }
+                type = NetworkPolicyDependentResource.class
         )
 })
 // @formatter:on

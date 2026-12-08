@@ -11,6 +11,7 @@ metadata:
   name: example-policy
   namespace: proxy-ns
   generation: 1
+  uid: 00000000-0000-0000-0000-000000000006
 spec:
   defaultIngress: deny-all
   defaultEgress: allow-all

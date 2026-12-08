@@ -84,7 +84,7 @@ class NetworkPolicyDependentResourceTest {
     @BeforeEach
     void setUp() {
         proxy = new KafkaProxyBuilder()
-                .withNewMetadata().withName(PROXY_NAME).withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
+                .withNewMetadata().withName(PROXY_NAME).withUid(PROXY_NAME + "-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
                 .withNewSpec().endSpec()
                 .build();
         lenient().when(context.getClient()).thenReturn(client);
@@ -541,7 +541,7 @@ class NetworkPolicyDependentResourceTest {
         ClusterResolutionResult cluster = resolvedCluster(virtualKafkaCluster("cluster-a"), kafkaService("my-service"), List.of());
         initContext(KpnpAbsencePolicy.ALLOW_ALL, null, modelWith(List.of(cluster), List.of()));
         KafkaProxy otherProxy = new KafkaProxyBuilder()
-                .withNewMetadata().withName("other-proxy").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
+                .withNewMetadata().withName("other-proxy").withUid("other-proxy-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
                 .withNewSpec().endSpec()
                 .build();
 
@@ -597,7 +597,7 @@ class NetworkPolicyDependentResourceTest {
     }
 
     private static KafkaProxy proxyForRef() {
-        return new KafkaProxyBuilder().withNewMetadata().withName(PROXY_NAME).withNamespace(NAMESPACE).endMetadata().build();
+        return new KafkaProxyBuilder().withNewMetadata().withName(PROXY_NAME).withUid(PROXY_NAME + "-uid").withNamespace(NAMESPACE).endMetadata().build();
     }
 
     private static ClusterIngressNetworkingModel ingressModel(KafkaProxyIngress ingress, int... ports) {
@@ -613,7 +613,7 @@ class NetworkPolicyDependentResourceTest {
 
     private static VirtualKafkaCluster virtualKafkaCluster(String name) {
         return new VirtualKafkaClusterBuilder()
-                .withNewMetadata().withName(name).withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
+                .withNewMetadata().withName(name).withUid(name + "-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
                 .withNewSpec()
                 .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
                 .endSpec()
@@ -622,21 +622,21 @@ class NetworkPolicyDependentResourceTest {
 
     private static KafkaService kafkaService(String name) {
         return new KafkaServiceBuilder()
-                .withNewMetadata().withName(name).withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
+                .withNewMetadata().withName(name).withUid(name + "-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
                 .withNewSpec().withBootstrapServers("bootstrap:9092").endSpec()
                 .build();
     }
 
     private static KafkaProtocolFilter kafkaProtocolFilter(String name) {
         return new KafkaProtocolFilterBuilder()
-                .withNewMetadata().withName(name).withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
+                .withNewMetadata().withName(name).withUid(name + "-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
                 .withNewSpec().withType("com.example.Filter").endSpec()
                 .build();
     }
 
     private static KafkaProxyIngress clusterIpIngress(String name, boolean resolvedRefs) {
         KafkaProxyIngressBuilder builder = new KafkaProxyIngressBuilder()
-                .withNewMetadata().withName(name).withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
+                .withNewMetadata().withName(name).withUid(name + "-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
                 .withNewSpec()
                 .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
                 .withNewClusterIP().endClusterIP()
@@ -671,7 +671,7 @@ class NetworkPolicyDependentResourceTest {
     private static KafkaProxyNetworkPolicyBuilder networkPolicyWithDefaults(KafkaProxyNetworkPolicySpec.DefaultIngress defaultIngress,
                                                                             KafkaProxyNetworkPolicySpec.DefaultEgress defaultEgress) {
         return new KafkaProxyNetworkPolicyBuilder()
-                .withNewMetadata().withName("policy").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
+                .withNewMetadata().withName("policy").withUid("policy-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
                 .withNewSpec()
                 .withDefaultIngress(defaultIngress)
                 .withDefaultEgress(defaultEgress)

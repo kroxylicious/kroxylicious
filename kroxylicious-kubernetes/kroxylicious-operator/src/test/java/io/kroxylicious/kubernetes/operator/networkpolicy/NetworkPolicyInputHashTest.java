@@ -22,6 +22,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaClusterBuilder;
 import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class NetworkPolicyInputHashTest {
 
@@ -66,7 +67,7 @@ class NetworkPolicyInputHashTest {
     @Test
     void shouldBeSensitiveToTheClusters() {
         // Given
-        VirtualKafkaCluster cluster = new VirtualKafkaClusterBuilder().withNewMetadata().withName("cluster").endMetadata().build();
+        VirtualKafkaCluster cluster = new VirtualKafkaClusterBuilder().withNewMetadata().withName("cluster").withUid("cluster-uid").endMetadata().build();
 
         // Then
         assertThat(hashFor(KpnpAbsencePolicy.ALLOW_ALL, 1L, null, List.of(), List.of()))
@@ -76,7 +77,7 @@ class NetworkPolicyInputHashTest {
     @Test
     void shouldBeSensitiveToTheTargets() {
         // Given
-        KafkaService service = new KafkaServiceBuilder().withNewMetadata().withName("service").endMetadata().build();
+        KafkaService service = new KafkaServiceBuilder().withNewMetadata().withName("service").withUid("service-uid").endMetadata().build();
 
         // Then
         assertThat(hashFor(KpnpAbsencePolicy.ALLOW_ALL, 1L, null, List.of(), List.of()))
@@ -86,8 +87,8 @@ class NetworkPolicyInputHashTest {
     @Test
     void shouldBeInsensitiveToCollectionOrdering() {
         // Given
-        KafkaService serviceOne = new KafkaServiceBuilder().withNewMetadata().withName("service-one").endMetadata().build();
-        KafkaService serviceTwo = new KafkaServiceBuilder().withNewMetadata().withName("service-two").endMetadata().build();
+        KafkaService serviceOne = new KafkaServiceBuilder().withNewMetadata().withName("service-one").withUid("service-one-uid").endMetadata().build();
+        KafkaService serviceTwo = new KafkaServiceBuilder().withNewMetadata().withName("service-two").withUid("service-two-uid").endMetadata().build();
 
         // Then
         assertThat(hashFor(KpnpAbsencePolicy.ALLOW_ALL, 1L, null, List.of(), List.of(serviceOne, serviceTwo)))
@@ -97,12 +98,24 @@ class NetworkPolicyInputHashTest {
     @Test
     void shouldBeInsensitiveToClusterSetOrdering() {
         // Given
-        VirtualKafkaCluster clusterOne = new VirtualKafkaClusterBuilder().withNewMetadata().withName("cluster-one").endMetadata().build();
-        VirtualKafkaCluster clusterTwo = new VirtualKafkaClusterBuilder().withNewMetadata().withName("cluster-two").endMetadata().build();
+        VirtualKafkaCluster clusterOne = new VirtualKafkaClusterBuilder().withNewMetadata().withName("cluster-one").withUid("cluster-one-uid").endMetadata().build();
+        VirtualKafkaCluster clusterTwo = new VirtualKafkaClusterBuilder().withNewMetadata().withName("cluster-two").withUid("cluster-two-uid").endMetadata().build();
 
         // Then
         assertThat(hashFor(KpnpAbsencePolicy.ALLOW_ALL, 1L, null, Set.of(clusterOne, clusterTwo), List.of()))
                 .isEqualTo(hashFor(KpnpAbsencePolicy.ALLOW_ALL, 1L, null, List.of(clusterTwo, clusterOne), List.of()));
+    }
+
+    @Test
+    void shouldRejectTargetsWithoutUid() {
+        // Given
+        KafkaService serviceWithoutUid = new KafkaServiceBuilder().withNewMetadata().withName("service").endMetadata().build();
+
+        // When / Then
+        assertThatThrownBy(() -> hashFor(KpnpAbsencePolicy.ALLOW_ALL, 1L, null, List.of(), List.of(serviceWithoutUid)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("service")
+                .hasMessageContaining("UID");
     }
 
     private static String hashFor(KpnpAbsencePolicy kpnpAbsent,
@@ -111,7 +124,7 @@ class NetworkPolicyInputHashTest {
                                   Iterable<VirtualKafkaCluster> clusters,
                                   Iterable<KafkaService> targets) {
         var proxy = new KafkaProxyBuilder()
-                .withNewMetadata().withName("proxy").withGeneration(proxyGeneration).endMetadata()
+                .withNewMetadata().withName("proxy").withUid("proxy-uid").withGeneration(proxyGeneration).endMetadata()
                 .build();
         List<VirtualKafkaCluster> clusterList = new java.util.ArrayList<>();
         clusters.forEach(clusterList::add);
@@ -122,7 +135,7 @@ class NetworkPolicyInputHashTest {
 
     private static KafkaProxyNetworkPolicy networkPolicy(String name, long generation) {
         return new KafkaProxyNetworkPolicyBuilder()
-                .withNewMetadata().withName(name).withGeneration(generation).endMetadata()
+                .withNewMetadata().withName(name).withUid(name + "-uid").withGeneration(generation).endMetadata()
                 .build();
     }
 }

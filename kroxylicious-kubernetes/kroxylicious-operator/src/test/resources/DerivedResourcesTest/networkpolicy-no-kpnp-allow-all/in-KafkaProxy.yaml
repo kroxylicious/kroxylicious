@@ -11,4 +11,5 @@ metadata:
   name: example
   namespace: proxy-ns
   generation: 1
+  uid: 00000000-0000-0000-0000-000000000001
 spec: {}

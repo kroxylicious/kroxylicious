@@ -6,12 +6,8 @@
 
 package io.kroxylicious.kubernetes.operator.networkpolicy;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.Optional;
 
 import io.fabric8.kubernetes.api.model.HasMetadata;
@@ -21,6 +17,8 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
 import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
+import io.kroxylicious.kubernetes.operator.checksum.Crc32ChecksumGenerator;
+import io.kroxylicious.kubernetes.operator.checksum.MetadataChecksumGenerator;
 
 /**
  * Computes the hash of every input used to generate a proxy's {@code NetworkPolicy} resources.
@@ -31,7 +29,6 @@ import io.kroxylicious.kubernetes.operator.ResourcesUtil;
  */
 public final class NetworkPolicyInputHash {
 
-    private static final int HASH_BYTES = 8;
     private static final Comparator<HasMetadata> BY_KIND_NAME_AND_UID = Comparator
             .comparing(ResourcesUtil::kind)
             .thenComparing(ResourcesUtil::name)
@@ -49,44 +46,34 @@ public final class NetworkPolicyInputHash {
      * @param kpnpAbsent the policy applied when the proxy has no policy
      * @param clusters the proxy's virtual clusters
      * @param targets the targets reachable from the proxy's clusters
-     * @return a hexadecimal hash
+     * @return a checksum
      */
     public static String compute(KafkaProxy proxy,
                                  Optional<KafkaProxyNetworkPolicy> policy,
                                  KpnpAbsencePolicy kpnpAbsent,
                                  Collection<VirtualKafkaCluster> clusters,
                                  Collection<? extends HasMetadata> targets) {
-        StringBuilder input = new StringBuilder();
-        append(input, "proxy", proxy);
-        policy.ifPresent(p -> append(input, "policy", p));
-        input.append("|absent=").append(kpnpAbsent.value());
+        MetadataChecksumGenerator checksum = new Crc32ChecksumGenerator();
+        append(checksum, "proxy", proxy);
+        policy.ifPresent(p -> append(checksum, "policy", p));
+        checksum.appendString("|absent=");
+        checksum.appendString(kpnpAbsent.value());
 
-        // Sorted by name, not uid, so that the hash is stable even for resources that lack a uid
-        // (as test fixtures do); the uid is still part of the hashed data.
+        // Sorted by name so that the hash is independent of the order of the collection; the uid
+        // and generation are still part of the hashed data.
         clusters.stream()
                 .sorted(Comparator.comparing(ResourcesUtil::name))
-                .forEach(cluster -> append(input, "cluster", cluster));
+                .forEach(cluster -> append(checksum, "cluster", cluster));
 
         targets.stream()
                 .sorted(BY_KIND_NAME_AND_UID)
-                .forEach(target -> append(input, "target", target));
-
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(input.toString().getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash, 0, HASH_BYTES);
-        }
-        catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available", e);
-        }
+                .forEach(target -> append(checksum, "target", target));
+        return checksum.encode();
     }
 
-    private static void append(StringBuilder input, String role, HasMetadata resource) {
-        input.append('|')
-                .append(role)
-                .append(':')
-                .append(ResourcesUtil.uid(resource))
-                .append(':')
-                .append(resource.getMetadata().getGeneration());
+    private static void append(MetadataChecksumGenerator checksum, String role, HasMetadata resource) {
+        checksum.appendString("|" + role + "|");
+        checksum.appendString(ResourcesUtil.kind(resource));
+        checksum.appendMetadata(resource);
     }
 }

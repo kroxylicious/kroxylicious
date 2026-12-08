@@ -107,6 +107,23 @@ class Crc32ChecksumGeneratorTest {
     }
 
     @Test
+    void shouldRejectResourceWithoutUid() {
+        // Given
+        KafkaProxy proxyWithoutUid = new KafkaProxyBuilder()
+                .withNewMetadata()
+                .withName("my-proxy")
+                .withGeneration(1L)
+                .endMetadata()
+                .build();
+
+        // When / Then
+        Assertions.assertThatThrownBy(() -> checksumGenerator.appendMetadata(proxyWithoutUid))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("my-proxy")
+                .hasMessageContaining("UID");
+    }
+
+    @Test
     void shouldIncludeGenerationInChecksum() {
         // Given
         String proxyChecksum = generateProxyChecksum();

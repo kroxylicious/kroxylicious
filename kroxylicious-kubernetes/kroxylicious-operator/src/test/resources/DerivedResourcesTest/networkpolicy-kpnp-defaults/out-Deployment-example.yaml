@@ -12,6 +12,7 @@ metadata:
   - apiVersion: "kroxylicious.io/v1alpha1"
     kind: "KafkaProxy"
     name: "example"
+    uid: "00000000-0000-0000-0000-000000000001"
 spec:
   replicas: 1
   selector:

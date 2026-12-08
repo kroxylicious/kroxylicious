@@ -12,6 +12,7 @@ metadata:
   - apiVersion: "kroxylicious.io/v1alpha1"
     kind: "KafkaProxy"
     name: "example"
+    uid: "00000000-0000-0000-0000-000000000001"
 data:
   cluster-foo: |-
     ---
@@ -19,6 +20,7 @@ data:
       generation: 7
       name: "foo"
       namespace: "proxy-ns"
+      uid: "00000000-0000-0000-0000-000000000005"
     status:
       conditions:
       - observedGeneration: 7

@@ -16,12 +16,15 @@ metadata:
   - apiVersion: "kroxylicious.io/v1alpha1"
     kind: "KafkaProxy"
     name: "example"
+    uid: "00000000-0000-0000-0000-000000000001"
   - apiVersion: "kroxylicious.io/v1alpha1"
     kind: "VirtualKafkaCluster"
     name: "foo"
+    uid: "00000000-0000-0000-0000-000000000005"
   - apiVersion: "kroxylicious.io/v1alpha1"
     kind: "KafkaProxyIngress"
     name: "cluster-ip"
+    uid: "00000000-0000-0000-0000-000000000002"
 spec:
   ports:
   - name: "foo-9292"

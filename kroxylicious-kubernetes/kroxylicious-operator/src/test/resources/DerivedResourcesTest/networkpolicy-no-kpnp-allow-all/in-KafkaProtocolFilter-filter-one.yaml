@@ -11,6 +11,7 @@ metadata:
   name: filter-one
   namespace: proxy-ns
   generation: 4
+  uid: 00000000-0000-0000-0000-000000000004
 spec:
   type: org.example.some.java.Class
   configTemplate:

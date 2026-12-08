@@ -6,7 +6,6 @@
 
 package io.kroxylicious.kubernetes.operator.checksum;
 
-import java.util.Objects;
 import java.util.Optional;
 
 import org.slf4j.Logger;
@@ -45,7 +44,11 @@ public interface MetadataChecksumGenerator {
                 .addKeyValue(OperatorLoggingKeys.NAMESPACE, ResourcesUtil.namespace(entity))
                 .log("AppendMetadata for entity");
         ObjectMeta objectMeta = entity.getMetadata();
-        appendString(Objects.requireNonNull(objectMeta.getUid(), KubernetesResourceUtil.getName(objectMeta) + " is missing a UID"));
+        String uid = objectMeta.getUid();
+        if (uid == null) {
+            throw new IllegalStateException(KubernetesResourceUtil.getName(objectMeta) + " is missing a UID");
+        }
+        appendString(uid);
         appendVersionSpecifier(objectMeta);
         Optional<String> referentChecksum = Annotations.readReferentChecksumFrom(entity);
         referentChecksum.ifPresent(this::appendString);

@@ -6,6 +6,8 @@
 
 package io.kroxylicious.kubernetes.operator.networkpolicy;
 
+import io.kroxylicious.kubernetes.operator.Annotations;
+
 /**
  * Labels, annotations and other constants shared by the code which generates
  * {@code NetworkPolicy} resources.
@@ -28,8 +30,10 @@ public final class NetworkPolicyConstants {
      * Annotation carrying the hash of all the inputs used to generate a {@code NetworkPolicy}.
      * It allows the {@code KafkaProxyNetworkPolicy} reconciler to tell whether a policy was
      * produced from the current state of the world.
+     *
+     * @see Annotations#NETWORK_POLICY_INPUT_HASH_ANNOTATION_KEY
      */
-    public static final String INPUT_HASH_ANNOTATION = "kroxylicious.io/network-policy-input-hash";
+    public static final String INPUT_HASH_ANNOTATION = Annotations.NETWORK_POLICY_INPUT_HASH_ANNOTATION_KEY;
 
     private NetworkPolicyConstants() {
         // utility class

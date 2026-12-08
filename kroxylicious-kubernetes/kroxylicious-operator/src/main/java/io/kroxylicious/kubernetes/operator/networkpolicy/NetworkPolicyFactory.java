@@ -15,6 +15,8 @@ import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.IntOrString;
 import io.fabric8.kubernetes.api.model.LabelSelector;
 import io.fabric8.kubernetes.api.model.LabelSelectorBuilder;
+import io.fabric8.kubernetes.api.model.ObjectMeta;
+import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyEgressRule;
@@ -25,6 +27,7 @@ import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPort;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPortBuilder;
 
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
+import io.kroxylicious.kubernetes.operator.Annotations;
 import io.kroxylicious.kubernetes.operator.Labels;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
 
@@ -129,8 +132,9 @@ public final class NetworkPolicyFactory {
     /**
      * An ingress rule allowing the given ports from anywhere.
      *
-     * @param ports the ports
+     * @param ports the ports, which must not be empty
      * @return a single-element list
+     * @throws IllegalArgumentException if {@code ports} is empty
      */
     public static List<NetworkPolicyIngressRule> allowAllIngressRules(Iterable<Integer> ports) {
         List<NetworkPolicyPort> policyPorts = new ArrayList<>();
@@ -139,6 +143,11 @@ public final class NetworkPolicyFactory {
                     .withProtocol("TCP")
                     .withPort(new IntOrString(port))
                     .build());
+        }
+        if (policyPorts.isEmpty()) {
+            // An ingress with no known ports is a bug: emitting a rule with no ports would allow
+            // every port, which is the opposite of what the caller intended.
+            throw new IllegalArgumentException("an allow-all ingress rule requires at least one port");
         }
         return List.of(new NetworkPolicyIngressRuleBuilder().withPorts(policyPorts).build());
     }
@@ -156,20 +165,20 @@ public final class NetworkPolicyFactory {
                 .build());
     }
 
-    private static io.fabric8.kubernetes.api.model.ObjectMeta metadata(KafkaProxy primary,
-                                                                       String policyName,
-                                                                       HasMetadata owner,
-                                                                       NetworkPolicyConstants.PolicyOrigin origin,
-                                                                       String inputHash) {
+    private static ObjectMeta metadata(KafkaProxy primary,
+                                       String policyName,
+                                       HasMetadata owner,
+                                       NetworkPolicyConstants.PolicyOrigin origin,
+                                       String inputHash) {
         Map<String, String> labels = new LinkedHashMap<>();
         labels.put(NetworkPolicyConstants.PROXY_NAME_LABEL, name(primary));
         labels.put(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, origin.value());
-        return new io.fabric8.kubernetes.api.model.ObjectMetaBuilder()
+        ObjectMetaBuilder builder = new ObjectMetaBuilder()
                 .withName(policyName)
                 .withNamespace(namespace(primary))
                 .withLabels(labels)
-                .withAnnotations(Map.of(NetworkPolicyConstants.INPUT_HASH_ANNOTATION, inputHash))
-                .withOwnerReferences(ResourcesUtil.newOwnerReferenceTo(owner))
-                .build();
+                .withOwnerReferences(ResourcesUtil.newOwnerReferenceTo(owner));
+        Annotations.annotateWithNetworkPolicyInputHash(builder, inputHash);
+        return builder.build();
     }
 }

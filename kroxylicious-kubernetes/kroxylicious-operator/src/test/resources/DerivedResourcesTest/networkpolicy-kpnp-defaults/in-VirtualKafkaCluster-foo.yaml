@@ -11,6 +11,7 @@ metadata:
   name: foo
   namespace: proxy-ns
   generation: 7
+  uid: 00000000-0000-0000-0000-000000000005
 spec:
   proxyRef:
     name: example

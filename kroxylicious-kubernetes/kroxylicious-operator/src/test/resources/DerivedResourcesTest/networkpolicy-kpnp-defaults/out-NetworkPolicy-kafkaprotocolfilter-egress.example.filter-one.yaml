@@ -2,7 +2,7 @@ apiVersion: "networking.k8s.io/v1"
 kind: "NetworkPolicy"
 metadata:
   annotations:
-    kroxylicious.io/network-policy-input-hash: "4f82822db19f332f"
+    kroxylicious.io/network-policy-input-hash: "AAAAAFCClI4"
   labels:
     kroxylicious.io/proxy-name: "example"
     kroxylicious.io/policy-origin: "default-allow-all"
@@ -12,6 +12,7 @@ metadata:
   - apiVersion: "kroxylicious.io/v1alpha1"
     kind: "KafkaProxy"
     name: "example"
+    uid: "00000000-0000-0000-0000-000000000001"
 spec:
   egress:
   - {}
