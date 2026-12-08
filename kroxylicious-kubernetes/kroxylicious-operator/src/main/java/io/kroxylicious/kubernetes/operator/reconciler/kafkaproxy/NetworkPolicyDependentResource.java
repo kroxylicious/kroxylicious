@@ -35,6 +35,7 @@ import io.javaoperatorsdk.operator.processing.dependent.kubernetes.BooleanWithUn
 import io.javaoperatorsdk.operator.processing.dependent.kubernetes.CRUDKubernetesDependentResource;
 import io.javaoperatorsdk.operator.processing.dependent.kubernetes.KubernetesDependent;
 
+import io.kroxylicious.kubernetes.api.common.LocalRef;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProtocolFilter;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
@@ -85,6 +86,8 @@ public class NetworkPolicyDependentResource
 
     /** Event source name used for the proxy's generated {@code NetworkPolicy} resources. */
     public static final String EVENT_SOURCE_NAME = "networkPolicies";
+
+    private static final String NAMESPACE_NAME_LABEL = "kubernetes.io/metadata.name";
 
     /**
      * A generated {@code NetworkPolicy} together with the target it was generated for.
@@ -144,12 +147,12 @@ public class NetworkPolicyDependentResource
         Map<String, KafkaProtocolFilter> filtersByName = filtersByName(validClusters);
         Set<String> reachableServiceNames = validClusters.stream()
                 .map(result -> result.serviceResolutionResult().reference())
-                .map(ref -> ref.getName())
+                .map(LocalRef::getName)
                 .collect(Collectors.toSet());
         Set<String> reachableFilterNames = validClusters.stream()
                 .flatMap(result -> result.filterResolutionResults().stream())
                 .map(ResolutionResult::reference)
-                .map(ref -> ref.getName())
+                .map(LocalRef::getName)
                 .collect(Collectors.toSet());
 
         Set<VirtualKafkaCluster> proxyClusters = context.getSecondaryResources(VirtualKafkaCluster.class);
@@ -221,16 +224,14 @@ public class NetworkPolicyDependentResource
                             .toList();
 
                     Optional<KafkaProxyIngresses> entry = policy.flatMap(p -> PolicyTargets.findEntry(p, ingress));
-                    if (entry.isPresent()) {
-                        if (declaredIngressEntryIsValid(policy.get(), ingress)) {
-                            // TODO(pr-4/pr-5): generate the rules declared for this ingress.
-                            // Until then a valid declared entry produces no policy rather than a
-                            // policy built from rules the user did not declare.
-                            return;
-                        }
-                        // An invalid entry falls back to the default rather than generating a
-                        // policy from rules which failed validation.
+                    if (entry.isPresent() && declaredIngressEntryIsValid(policy.get(), ingress)) {
+                        // TODO(pr-4/pr-5): generate the rules declared for this ingress.
+                        // Until then a valid declared entry produces no policy rather than a
+                        // policy built from rules the user did not declare.
+                        return;
                     }
+                    // An invalid entry falls back to the default rather than generating a
+                    // policy from rules which failed validation.
 
                     boolean allow = defaultAllows(policy, kpnpAbsent, true);
                     NetworkPolicyConstants.PolicyOrigin origin = origin(allow);
@@ -253,11 +254,9 @@ public class NetworkPolicyDependentResource
                 .sorted(Comparator.comparing(ResourcesUtil::name))
                 .forEach(service -> {
                     Optional<KafkaServices> entry = policy.flatMap(p -> PolicyTargets.findEntry(p, service));
-                    if (entry.isPresent()) {
-                        if (declaredServiceEntryIsValid(policy.get(), service, reachableServiceNames)) {
-                            // TODO(pr-6): generate the egress rules declared for this service.
-                            return;
-                        }
+                    if (entry.isPresent() && declaredServiceEntryIsValid(policy.get(), service, reachableServiceNames)) {
+                        // TODO(pr-6): generate the egress rules declared for this service.
+                        return;
                     }
 
                     boolean allow = defaultAllows(policy, kpnpAbsent, false);
@@ -283,11 +282,9 @@ public class NetworkPolicyDependentResource
                 .sorted(Comparator.comparing(ResourcesUtil::name))
                 .forEach(filter -> {
                     Optional<KafkaProtocolFilters> entry = policy.flatMap(p -> PolicyTargets.findEntry(p, filter));
-                    if (entry.isPresent()) {
-                        if (declaredFilterEntryIsValid(policy.get(), filter, reachableFilterNames)) {
-                            // TODO(pr-7): generate the ingress and egress rules declared for this filter.
-                            return;
-                        }
+                    if (entry.isPresent() && declaredFilterEntryIsValid(policy.get(), filter, reachableFilterNames)) {
+                        // TODO(pr-7): generate the ingress and egress rules declared for this filter.
+                        return;
                     }
 
                     // A filter has an ingress and an egress direction, so its fallback uses the
@@ -333,8 +330,8 @@ public class NetworkPolicyDependentResource
     private static String proxyRefName(KafkaProxyNetworkPolicy policy) {
         return Optional.ofNullable(policy.getSpec())
                 .map(KafkaProxyNetworkPolicySpec::getKafkaProxy)
-                .map(kafkaProxy -> kafkaProxy.getProxyRef())
-                .map(ref -> ref.getName())
+                .map(io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxynetworkpolicyspec.KafkaProxy::getProxyRef)
+                .map(LocalRef::getName)
                 .orElse("");
     }
 
@@ -362,7 +359,7 @@ public class NetworkPolicyDependentResource
     private static List<NetworkPolicyIngressRule> metricsIngressRules(KafkaProxyNetworkPolicy policy) {
         List<NetworkPolicyIngressRule> declared = Optional.ofNullable(policy.getSpec())
                 .map(KafkaProxyNetworkPolicySpec::getKafkaProxy)
-                .map(kafkaProxy -> kafkaProxy.getAllowIngressForMetrics())
+                .map(io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxynetworkpolicyspec.KafkaProxy::getAllowIngressForMetrics)
                 .orElse(List.of());
         return declared.stream()
                 .map(rule -> new NetworkPolicyIngressRuleBuilder()
@@ -378,7 +375,7 @@ public class NetworkPolicyDependentResource
     private static List<NetworkPolicyEgressRule> dnsEgressRules(KafkaProxyNetworkPolicy policy, Context<KafkaProxy> context) {
         boolean allowDns = Optional.ofNullable(policy.getSpec())
                 .map(KafkaProxyNetworkPolicySpec::getKafkaProxy)
-                .map(kafkaProxy -> kafkaProxy.getAllowEgressToClusterDns())
+                .map(io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxynetworkpolicyspec.KafkaProxy::getAllowEgressToClusterDns)
                 .orElse(false);
         if (!allowDns) {
             return List.of();
@@ -388,7 +385,7 @@ public class NetworkPolicyDependentResource
             rule = new NetworkPolicyEgressRuleBuilder()
                     .addNewTo()
                     .withNewNamespaceSelector()
-                    .withMatchLabels(Map.of("kubernetes.io/metadata.name", "openshift-dns"))
+                    .withMatchLabels(Map.of(NAMESPACE_NAME_LABEL, "openshift-dns"))
                     .endNamespaceSelector()
                     .withNewPodSelector()
                     .withMatchLabels(Map.of("dns.operator.openshift.io/daemonset-dns", "default"))
@@ -401,7 +398,7 @@ public class NetworkPolicyDependentResource
             rule = new NetworkPolicyEgressRuleBuilder()
                     .addNewTo()
                     .withNewNamespaceSelector()
-                    .withMatchLabels(Map.of("kubernetes.io/metadata.name", "kube-system"))
+                    .withMatchLabels(Map.of(NAMESPACE_NAME_LABEL, "kube-system"))
                     .endNamespaceSelector()
                     .withNewPodSelector()
                     .withMatchLabels(Map.of("k8s-app", "kube-dns"))
@@ -409,7 +406,7 @@ public class NetworkPolicyDependentResource
                     .endTo()
                     .addNewTo()
                     .withNewNamespaceSelector()
-                    .withMatchLabels(Map.of("kubernetes.io/metadata.name", "kube-system"))
+                    .withMatchLabels(Map.of(NAMESPACE_NAME_LABEL, "kube-system"))
                     .endNamespaceSelector()
                     .withNewPodSelector()
                     .withMatchLabels(Map.of("k8s-app", "node-local-dns"))

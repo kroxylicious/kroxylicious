@@ -45,6 +45,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaClusterBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaClusterStatusBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.virtualkafkaclusterspec.Ingresses;
 import io.kroxylicious.kubernetes.api.v1alpha1.virtualkafkaclusterspec.IngressesBuilder;
+import io.kroxylicious.kubernetes.operator.Annotations;
 import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.SecureConfigInterpolator;
 import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyConstants;
@@ -88,11 +89,21 @@ class KafkaProxyNetworkPolicyGenerationIT {
         CreatedResources created = createResources(suffix);
 
         // Then - a policy per target, plus the proxy-level pair, all with the common structure
+        assertProxyPolicies(created);
+        assertIngressPolicy(created);
+        assertServicePolicy(created);
+        assertFilterPolicies(created);
+    }
+
+    private void assertProxyPolicies(CreatedResources created) {
         String proxyName = name(created.proxy());
         AWAIT.alias("proxy ingress policy").untilAsserted(() -> assertPolicy(created.proxy(), "kafkaproxy-ingress." + proxyName,
                 "default-allow-all", policy -> assertThat(policy.getSpec().getIngress()).hasSize(1)));
         AWAIT.alias("proxy egress policy").untilAsserted(() -> assertPolicy(created.proxy(), "kafkaproxy-egress." + proxyName,
                 "default-allow-all", policy -> assertThat(policy.getSpec().getEgress()).hasSize(1)));
+    }
+
+    private void assertIngressPolicy(CreatedResources created) {
         AWAIT.alias("ingress policy").untilAsserted(() -> assertPolicy(created.proxy(), "kafkaproxyingress-ingress." + name(created.ingress()),
                 "default-allow-all", policy -> {
                     assertThat(policy.getSpec().getPolicyTypes()).containsExactly("Ingress");
@@ -105,8 +116,11 @@ class KafkaProxyNetworkPolicyGenerationIT {
                         });
                     });
                 }));
+    }
+
+    private void assertServicePolicy(CreatedResources created) {
         AWAIT.alias("service policy").untilAsserted(() -> assertPolicy(created.proxy(),
-                "kafkaservice-egress." + proxyName + "." + name(created.service()), "default-allow-all", policy -> {
+                "kafkaservice-egress." + name(created.proxy()) + "." + name(created.service()), "default-allow-all", policy -> {
                     assertThat(policy.getSpec().getPolicyTypes()).containsExactly("Egress");
                     assertThat(policy.getSpec().getEgress()).singleElement().satisfies(rule -> {
                         assertThat(rule.getTo()).isNullOrEmpty();
@@ -116,11 +130,14 @@ class KafkaProxyNetworkPolicyGenerationIT {
                         });
                     });
                 }));
+    }
+
+    private void assertFilterPolicies(CreatedResources created) {
         AWAIT.alias("filter ingress policy").untilAsserted(() -> assertPolicy(created.proxy(),
-                "kafkaprotocolfilter-ingress." + proxyName + "." + name(created.filter()), "default-allow-all",
+                "kafkaprotocolfilter-ingress." + name(created.proxy()) + "." + name(created.filter()), "default-allow-all",
                 policy -> assertThat(policy.getSpec().getPolicyTypes()).containsExactly("Ingress")));
         AWAIT.alias("filter egress policy").untilAsserted(() -> assertPolicy(created.proxy(),
-                "kafkaprotocolfilter-egress." + proxyName + "." + name(created.filter()), "default-allow-all",
+                "kafkaprotocolfilter-egress." + name(created.proxy()) + "." + name(created.filter()), "default-allow-all",
                 policy -> assertThat(policy.getSpec().getPolicyTypes()).containsExactly("Egress")));
     }
 
@@ -265,7 +282,7 @@ class KafkaProxyNetworkPolicyGenerationIT {
         assertThat(policy.getMetadata().getLabels())
                 .containsEntry(NetworkPolicyConstants.PROXY_NAME_LABEL, name(proxy))
                 .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, expectedOrigin);
-        assertThat(policy.getMetadata().getAnnotations()).containsKey(NetworkPolicyConstants.INPUT_HASH_ANNOTATION);
+        assertThat(policy.getMetadata().getAnnotations()).containsKey(Annotations.NETWORK_POLICY_INPUT_HASH_ANNOTATION_KEY);
         assertThat(policy.getMetadata().getOwnerReferences()).singleElement().satisfies(owner -> {
             assertThat(owner.getKind()).isEqualTo("KafkaProxy");
             assertThat(owner.getName()).isEqualTo(name(proxy));

@@ -74,8 +74,9 @@ class NetworkPolicyNamingTest {
         String name = NetworkPolicyNaming.ingressPolicyName(ingressNamed(LONG_NAME));
 
         // Then
-        assertThat(name).hasSize(NetworkPolicyNaming.MAX_NAME_LENGTH);
-        assertThat(name).startsWith(prefix);
+        assertThat(name)
+                .hasSize(NetworkPolicyNaming.MAX_NAME_LENGTH)
+                .startsWith(prefix);
         String truncatedPart = name.substring(prefix.length(), name.length() - 9);
         assertThat(truncatedPart).isEqualTo(LONG_NAME.substring(0, truncatedPart.length()));
         assertThat(name.charAt(name.length() - 9)).isEqualTo('-');
@@ -91,8 +92,9 @@ class NetworkPolicyNamingTest {
         String name = NetworkPolicyNaming.serviceEgressPolicyName(proxyName, LONG_NAME);
 
         // Then
-        assertThat(name).hasSize(NetworkPolicyNaming.MAX_NAME_LENGTH);
-        assertThat(name).startsWith("kafkaservice-egress." + proxyName + ".");
+        assertThat(name)
+                .hasSize(NetworkPolicyNaming.MAX_NAME_LENGTH)
+                .startsWith("kafkaservice-egress." + proxyName + ".");
         assertThat(name.substring(name.length() - 9, name.length() - 8)).isEqualTo("-");
         assertThat(name.substring(name.length() - 8)).matches("[0-9a-f]{8}");
     }

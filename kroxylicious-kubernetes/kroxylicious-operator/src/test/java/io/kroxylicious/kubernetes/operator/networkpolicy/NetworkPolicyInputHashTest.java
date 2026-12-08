@@ -110,9 +110,10 @@ class NetworkPolicyInputHashTest {
     void shouldRejectTargetsWithoutUid() {
         // Given
         KafkaService serviceWithoutUid = new KafkaServiceBuilder().withNewMetadata().withName("service").endMetadata().build();
+        List<KafkaService> targets = List.of(serviceWithoutUid);
 
         // When / Then
-        assertThatThrownBy(() -> hashFor(KpnpAbsencePolicy.ALLOW_ALL, 1L, null, List.of(), List.of(serviceWithoutUid)))
+        assertThatThrownBy(() -> hashFor(KpnpAbsencePolicy.ALLOW_ALL, 1L, null, List.of(), targets))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("service")
                 .hasMessageContaining("UID");

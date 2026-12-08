@@ -15,6 +15,7 @@ import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
+import io.kroxylicious.kubernetes.operator.Annotations;
 import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
 import io.kroxylicious.kubernetes.operator.checksum.Crc32ChecksumGenerator;
@@ -23,9 +24,9 @@ import io.kroxylicious.kubernetes.operator.checksum.MetadataChecksumGenerator;
 /**
  * Computes the hash of every input used to generate a proxy's {@code NetworkPolicy} resources.
  * <p>
- * The hash is written as the {@link NetworkPolicyConstants#INPUT_HASH_ANNOTATION} annotation on
- * each generated policy, letting the {@code KafkaProxyNetworkPolicy} reconciler tell whether the
- * policies it can observe were generated from the current state.
+ * The hash is written as the {@link Annotations#NETWORK_POLICY_INPUT_HASH_ANNOTATION_KEY}
+ * annotation on each generated policy, letting the {@code KafkaProxyNetworkPolicy} reconciler
+ * tell whether the policies it can observe were generated from the current state.
  */
 public final class NetworkPolicyInputHash {
 

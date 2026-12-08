@@ -47,6 +47,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaService;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaServiceBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaClusterBuilder;
+import io.kroxylicious.kubernetes.operator.Annotations;
 import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
 import io.kroxylicious.kubernetes.operator.model.ProxyModel;
@@ -438,8 +439,9 @@ class NetworkPolicyDependentResourceTest {
         Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
 
         // Then - the service has no entry at all and still gets its default policy
-        assertThat(desired).containsKey("kafkaservice-egress." + PROXY_NAME + ".my-service");
-        assertThat(desired).containsKey("kafkaproxyingress-ingress.my-ingress");
+        assertThat(desired)
+                .containsKey("kafkaservice-egress." + PROXY_NAME + ".my-service")
+                .containsKey("kafkaproxyingress-ingress.my-ingress");
     }
 
     @Test
@@ -469,11 +471,11 @@ class NetworkPolicyDependentResourceTest {
         Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
 
         // Then
-        assertThat(desired.values()).allSatisfy(policy -> {
+        assertThat(desired.values()).isNotEmpty().allSatisfy(policy -> {
             assertThat(policy.getMetadata().getLabels())
                     .containsEntry(NetworkPolicyConstants.PROXY_NAME_LABEL, PROXY_NAME)
                     .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, "default-allow-all");
-            assertThat(policy.getMetadata().getAnnotations()).containsKey(NetworkPolicyConstants.INPUT_HASH_ANNOTATION);
+            assertThat(policy.getMetadata().getAnnotations()).containsKey(Annotations.NETWORK_POLICY_INPUT_HASH_ANNOTATION_KEY);
             assertThat(policy.getSpec().getPodSelector().getMatchLabels())
                     .containsEntry("app.kubernetes.io/instance", PROXY_NAME)
                     .containsEntry("app.kubernetes.io/name", "kroxylicious")
@@ -496,6 +498,7 @@ class NetworkPolicyDependentResourceTest {
 
         // Then
         assertThat(desired.values())
+                .isNotEmpty()
                 .allSatisfy(networkPolicy -> assertThat(networkPolicy.getMetadata().getLabels())
                         .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, "user-specified"));
     }
@@ -569,10 +572,6 @@ class NetworkPolicyDependentResourceTest {
 
     private static ProxyModel emptyModel() {
         return new ProxyModel(EMPTY_RESOLUTION_RESULT, new ProxyNetworkingModel(List.of()), List.of());
-    }
-
-    private static ProxyModel modelWith(ClusterResolutionResult cluster) {
-        return modelWith(List.of(cluster), List.of());
     }
 
     private static ProxyModel modelWith(List<ClusterResolutionResult> clusters, List<ClusterIngressNetworkingModel> ingressModels) {

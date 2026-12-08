@@ -30,7 +30,6 @@ import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyConstants;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -123,7 +122,7 @@ class NetworkPolicyEventSourceMappersTest {
         when(client.network()).thenReturn(network);
         when(network.networkPolicies()).thenReturn(networkPolicies);
         when(networkPolicies.inNamespace(NAMESPACE)).thenReturn(inNamespace);
-        when(inNamespace.withLabel(eq(NetworkPolicyConstants.PROXY_NAME_LABEL), eq(proxyName))).thenReturn(inNamespace);
+        when(inNamespace.withLabel(NetworkPolicyConstants.PROXY_NAME_LABEL, proxyName)).thenReturn(inNamespace);
         NetworkPolicyList list = new NetworkPolicyList();
         // the label selector is applied server-side, so the response only contains the labelled policies
         list.setItems(List.of(items).stream()
