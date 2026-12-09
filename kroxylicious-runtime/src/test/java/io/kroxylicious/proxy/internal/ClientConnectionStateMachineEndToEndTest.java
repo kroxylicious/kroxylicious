@@ -516,7 +516,7 @@ class ClientConnectionStateMachineEndToEndTest {
             throw new RuntimeException(e);
         }
         when(virtualClusterModel.getUpstreamClusterForRoute(DIRECT_ROUTE_NAME))
-                .thenReturn(new UpstreamClusterModel(targetCluster, sslContext, TlsCredentialSupplierManager.unconfigured()));
+                .thenReturn(new UpstreamClusterModel(null, targetCluster, sslContext, TlsCredentialSupplierManager.unconfigured()));
         when(virtualClusterModel.getClusterName()).thenReturn("RandomCluster");
         var clientConnectionStateMachine = clientConnectionStateMachine(endpointBinding);
 

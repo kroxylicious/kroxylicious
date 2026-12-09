@@ -485,8 +485,8 @@ class KafkaProxyInitializerTest {
     @Test
     void shouldKeepDecodingApiKeysStaticallyRoutedToNestedRouter() {
         // Given
-        var nestedRoute = new RouteDescriptor("to-nested", 0, null, "inner-router", List.of());
-        var clusterRoute = new RouteDescriptor("to-cluster", 1, new TargetCluster("localhost:9090", Optional.empty()), null, List.of());
+        var nestedRoute = new RouteDescriptor("to-nested", 0, null, null, "inner-router", List.of());
+        var clusterRoute = new RouteDescriptor("to-cluster", 1, new TargetCluster("localhost:9090", Optional.empty()), null, null, List.of());
         var staticRoutes = Map.of(ApiKeys.LIST_OFFSETS, "to-nested", ApiKeys.OFFSET_COMMIT, "to-cluster");
         var routeDescs = Map.of("to-nested", nestedRoute, "to-cluster", clusterRoute);
 
@@ -511,7 +511,7 @@ class KafkaProxyInitializerTest {
     }
 
     private VirtualClusterModel buildDynamicRoutingVirtualCluster(RouterChainFactory routerChainFactory) {
-        var route = new RouteDescriptor("default", 0, new TargetCluster("localhost:9090", Optional.empty()), null, List.of());
+        var route = new RouteDescriptor("default", 0, new TargetCluster("localhost:9090", Optional.empty()), null, null, List.of());
         var routing = new DynamicRouting("test-router", Map.of("default", route), routerChainFactory);
         VirtualClusterModel testCluster = new VirtualClusterModel("testCluster", routing, false, false, List.of(),
                 CacheConfiguration.DEFAULT, null, Duration.ofSeconds(10), null);

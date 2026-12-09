@@ -70,11 +70,11 @@ class RouteDispatcherTest {
     }
 
     private static RouteDescriptor clusterRoute(String name, int id) {
-        return new RouteDescriptor(name, id, new TargetCluster("broker:9092", Optional.empty()), null, List.of());
+        return new RouteDescriptor(name, id, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of());
     }
 
     private static RouteDescriptor routerRoute(String name, int id, String routerName) {
-        return new RouteDescriptor(name, id, null, routerName, List.of());
+        return new RouteDescriptor(name, id, null, null, routerName, List.of());
     }
 
     private RouteDispatcher createDispatcher(Map<String, RouteDescriptor> routes, String qualificationPrefix) {

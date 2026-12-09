@@ -49,8 +49,7 @@ class RouterContextImplTest {
         nodeIdMapping = new IdentityNodeIdMapping(DEFAULT_ROUTE);
         routes = Map.of(DEFAULT_ROUTE, new RouteDescriptor(
                 DEFAULT_ROUTE, 0,
-                new TargetCluster("localhost:9092", Optional.empty()),
-                null, List.of()));
+                new TargetCluster("localhost:9092", Optional.empty()), null, null, List.of()));
     }
 
     private static CorrelationIdAllocator newAllocator() {
@@ -70,8 +69,8 @@ class RouterContextImplTest {
 
     private RouterContextImpl createBijectiveContext(Integer endpointVirtualNodeId) {
         var bijectiveRoutes = Map.of(
-                "route-a", new RouteDescriptor("route-a", 0, new TargetCluster("localhost:9092", Optional.empty()), null, List.of()),
-                "route-b", new RouteDescriptor("route-b", 1, new TargetCluster("localhost:9093", Optional.empty()), null, List.of()));
+                "route-a", new RouteDescriptor("route-a", 0, new TargetCluster("localhost:9092", Optional.empty()), null, null, List.of()),
+                "route-b", new RouteDescriptor("route-b", 1, new TargetCluster("localhost:9093", Optional.empty()), null, null, List.of()));
         var bijectiveMapping = new BijectiveNodeIdMapping(Map.of("route-a", 0, "route-b", 1), 2);
         var dispatcher = new RouteDispatcher(bijectiveRoutes, bijectiveMapping, "", PathElement.ClientOrigin.INSTANCE, newAllocator(), new java.util.HashMap<>(),
                 "test-cluster");

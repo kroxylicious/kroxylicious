@@ -21,6 +21,7 @@ import io.kroxylicious.proxy.filter.FilterFactoryContext;
 import io.kroxylicious.proxy.internal.routing.DirectRouting;
 import io.kroxylicious.proxy.internal.routing.DynamicRouting;
 import io.kroxylicious.proxy.internal.routing.RouteDescriptor;
+import io.kroxylicious.proxy.internal.routing.UpstreamClusterModel;
 import io.kroxylicious.proxy.model.VirtualClusterModel;
 import io.kroxylicious.proxy.router.Router;
 import io.kroxylicious.proxy.router.RouterFactory;
@@ -602,5 +603,60 @@ class ConfigurationValidationTest {
         assertThat(dr.topLevelRouteDescriptors().get("r2").targetsCluster()).isTrue();
         assertThat(dr.allRouteDescriptors()).containsOnlyKeys("r1", "r2", "inner/ir");
         assertThat(dr.allRouteDescriptors().get("inner/ir").targetsCluster()).isTrue();
+    }
+
+    @Test
+    void directRoutingWithNamedTargetClusterCarriesClusterName() {
+        // Given
+        var config = config(List.of(SIMPLE_VC));
+
+        // When
+        var model = config.virtualClusterModel(null).get(0);
+
+        // Then
+        assertThat(model.routing()).isInstanceOfSatisfying(DirectRouting.class,
+                dr -> assertThat(dr.upstreamCluster().clusterName()).isEqualTo(CLUSTER_DEFINITION.name()));
+    }
+
+    @Test
+    void directRoutingWithInlineTargetClusterHasNullClusterName() {
+        // Given
+        var vc = new VirtualCluster("demo", new TargetCluster("broker:9092", Optional.empty()),
+                List.of(simpleGateway("gw")), false, false, null);
+        var config = new Configuration(null, null, null, null, null,
+                List.of(vc), null, false, Optional.empty(), null);
+
+        // When
+        var model = config.virtualClusterModel(null).get(0);
+
+        // Then
+        assertThat(model.routing()).isInstanceOfSatisfying(DirectRouting.class,
+                dr -> assertThat(dr.upstreamCluster().clusterName()).isNull());
+    }
+
+    @Test
+    void routerRouteClusterModelsCarryClusterNames() {
+        // Given
+        var c1 = new ClusterDefinition("c1", "broker1:9092", null);
+        var c2 = new ClusterDefinition("c2", "broker2:9092", null);
+        var innerRoute = new RouteDefinition("ir", 0, null, new RouteTarget("c2", null));
+        var innerRouter = new RouterDefinition("inner", "Type", null, List.of(innerRoute));
+        var routeToRouter = new RouteDefinition("r1", 0, null, new RouteTarget(null, "inner"));
+        var routeToCluster = new RouteDefinition("r2", 1, null, new RouteTarget("c1", null));
+        var router = new RouterDefinition("myrouter", "Type", null, List.of(routeToRouter, routeToCluster));
+        var vc = new VirtualCluster("demo", null,
+                new RouteTarget(null, "myrouter"),
+                List.of(simpleGateway("gw")), false, false, null, null, null, null);
+        var config = new Configuration(null, List.of(c1, c2), null, null, List.of(router, innerRouter),
+                List.of(vc), null, false, Optional.empty(), null);
+
+        // When
+        var dr = (DynamicRouting) config.virtualClusterModel(noOpRouterPfr()).get(0).routing();
+
+        // Then
+        assertThat(dr.routeClusterModels())
+                .extractingByKey("r2").extracting(UpstreamClusterModel::clusterName).isEqualTo("c1");
+        assertThat(dr.routeClusterModels())
+                .extractingByKey("inner/ir").extracting(UpstreamClusterModel::clusterName).isEqualTo("c2");
     }
 }

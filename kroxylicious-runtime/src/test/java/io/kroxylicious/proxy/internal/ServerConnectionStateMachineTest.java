@@ -325,7 +325,7 @@ class ServerConnectionStateMachineTest {
     @Test
     void configureBootstrapShouldApplyDefaultConnectTimeout() {
         // Given
-        var clusterModel = new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty(), null, null),
+        var clusterModel = new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty(), null, null),
                 Optional.empty(), TlsCredentialSupplierManager.unconfigured());
         var scsm = createScsmWithMocks(mock(ClientConnectionStateMachine.class), mock(VirtualClusterModel.class), clusterModel);
         var inboundChannel = new EmbeddedChannel();
@@ -340,7 +340,7 @@ class ServerConnectionStateMachineTest {
     @Test
     void configureBootstrapShouldApplyConfiguredConnectTimeout() {
         // Given
-        var clusterModel = new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty(), null, Duration.ofSeconds(5)),
+        var clusterModel = new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty(), null, Duration.ofSeconds(5)),
                 Optional.empty(), TlsCredentialSupplierManager.unconfigured());
         var scsm = createScsmWithMocks(mock(ClientConnectionStateMachine.class), mock(VirtualClusterModel.class), clusterModel);
         var inboundChannel = new EmbeddedChannel();
@@ -355,7 +355,7 @@ class ServerConnectionStateMachineTest {
     // === TLS credential tests ===
 
     private static UpstreamClusterModel noTlsClusterModel() {
-        return new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty()),
+        return new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty()),
                 Optional.empty(), TlsCredentialSupplierManager.unconfigured());
     }
 
@@ -389,7 +389,7 @@ class ServerConnectionStateMachineTest {
         var failingManager = mock(TlsCredentialSupplierManager.class);
         when(failingManager.isConfigured()).thenReturn(true);
         when(failingManager.getSupplier()).thenThrow(failure);
-        var clusterModel = new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty()),
+        var clusterModel = new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty()),
                 Optional.empty(), failingManager);
         var scsm = createScsmWithMocks(ccsm, virtualCluster, clusterModel);
 
@@ -880,7 +880,7 @@ class ServerConnectionStateMachineTest {
         var virtualCluster = mock(VirtualClusterModel.class);
         when(ccsm.sessionId()).thenReturn("test-session");
         when(ccsm.clusterName()).thenReturn(CLUSTER_NAME);
-        var clusterModel = new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty()),
+        var clusterModel = new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty()),
                 Optional.of(mock(SslContext.class)), TlsCredentialSupplierManager.unconfigured());
         var scsm = new ServerConnectionStateMachine(
                 REMOTE, ccsm, virtualCluster, CLUSTER_NAME, null,
@@ -904,7 +904,7 @@ class ServerConnectionStateMachineTest {
         var outboundHolder = new EmbeddedChannel[1];
         var namedGroups = new AllowDeny<>(List.of("x25519", "secp256r1"), null);
         var tls = new Tls(null, null, null, null, null, namedGroups);
-        var clusterModel = UpstreamClusterModel.build(new TargetCluster("broker:9092", Optional.of(tls)), null);
+        var clusterModel = UpstreamClusterModel.build(null, new TargetCluster("broker:9092", Optional.of(tls)), null);
         var scsm = createConnectableScsm(ccsm, virtualCluster, outboundHolder, clusterModel);
 
         // When

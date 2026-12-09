@@ -758,14 +758,14 @@ class ClientConnectionStateMachineTest {
     }
 
     private static UpstreamClusterModel noTlsClusterModel() {
-        return new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty()),
+        return new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty()),
                 Optional.empty(), TlsCredentialSupplierManager.unconfigured());
     }
 
     private void stubAsRouterVirtualCluster() {
         var routerVc = mock(VirtualClusterModel.class, withSettings().lenient());
         var routeDescriptors = Map.of("route",
-                new RouteDescriptor("route", 0, new TargetCluster("broker:9092", Optional.empty()), null, List.of()));
+                new RouteDescriptor("route", 0, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of()));
         when(routerVc.routing()).thenReturn(new DynamicRouting("router", routeDescriptors, mock(RouterChainFactory.class)));
         when(routerVc.getUpstreamClusterForRoute(any())).thenReturn(noTlsClusterModel());
         when(endpointGateway.virtualCluster()).thenReturn(routerVc);
@@ -987,7 +987,7 @@ class ClientConnectionStateMachineTest {
         // Given: a router VC with one route and a healthy SCSM factory
         stateMachineInClientActive();
         var routeDescriptors = Map.of("my-route",
-                new RouteDescriptor("my-route", 0, new TargetCluster("broker:9092", Optional.empty()), null, List.of()));
+                new RouteDescriptor("my-route", 0, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of()));
         var routerVc = mock(VirtualClusterModel.class, withSettings().lenient());
         when(routerVc.routing()).thenReturn(new DynamicRouting("router", routeDescriptors, mock(RouterChainFactory.class)));
         when(routerVc.getUpstreamClusterForRoute(any())).thenReturn(noTlsClusterModel());
@@ -1015,7 +1015,7 @@ class ClientConnectionStateMachineTest {
                 Map.of(), TEST_KAFKA_SESSION, true, Map.of("my-route", target));
         var routerVc = mock(VirtualClusterModel.class, withSettings().lenient());
         var routeDescriptors2 = Map.of("my-route",
-                new RouteDescriptor("my-route", 0, new TargetCluster("broker:9092", Optional.empty()), null, List.of()));
+                new RouteDescriptor("my-route", 0, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of()));
         when(routerVc.routing()).thenReturn(new DynamicRouting("router", routeDescriptors2, mock(RouterChainFactory.class)));
         when(routerVc.getUpstreamClusterForRoute(any())).thenReturn(noTlsClusterModel());
         when(endpointGateway.virtualCluster()).thenReturn(routerVc);
@@ -1041,7 +1041,7 @@ class ClientConnectionStateMachineTest {
         var upstreamClusterModel = mock(UpstreamClusterModel.class, withSettings().lenient());
         when(upstreamClusterModel.bootstrapServer()).thenReturn(null);
         var routeDescriptors = Map.of("bad-route",
-                new RouteDescriptor("bad-route", 0, new TargetCluster("broker:9092", Optional.empty()), null, List.of()));
+                new RouteDescriptor("bad-route", 0, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of()));
         var routerVc = mock(VirtualClusterModel.class, withSettings().lenient());
         when(routerVc.routing()).thenReturn(new DynamicRouting("router", routeDescriptors, mock(RouterChainFactory.class)));
         when(routerVc.getUpstreamClusterForRoute(any())).thenReturn(upstreamClusterModel);

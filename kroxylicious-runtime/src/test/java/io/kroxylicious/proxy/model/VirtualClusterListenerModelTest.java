@@ -442,7 +442,7 @@ class VirtualClusterListenerModelTest {
         var model = mock(VirtualClusterModel.class);
         var strategy = new PortIdentifiesNodeIdentificationStrategy(
                 HostPort.parse("broker:9092"), null, null, null).buildStrategy("cluster");
-        var route = new RouteDescriptor("r1", 0, new TargetCluster("localhost:9092", Optional.empty()), null, List.of());
+        var route = new RouteDescriptor("r1", 0, new TargetCluster("localhost:9092", Optional.empty()), null, null, List.of());
         when(model.routing()).thenReturn(new DynamicRouting("router", Map.of("r1", route), mock(RouterChainFactory.class)));
         when(model.getClusterName()).thenReturn("my-vc");
         var listener = new VirtualClusterGatewayModel(model, strategy, Optional.empty(), "default");

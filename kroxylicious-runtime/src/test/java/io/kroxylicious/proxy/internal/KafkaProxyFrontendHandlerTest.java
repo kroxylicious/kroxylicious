@@ -259,7 +259,7 @@ class KafkaProxyFrontendHandlerTest {
         var targetCluster = new TargetCluster(CLUSTER_HOST + ":" + CLUSTER_PORT, Optional.empty());
         when(virtualClusterModel.routing()).thenReturn(new DirectRouting(DIRECT_ROUTE_NAME, targetCluster));
         when(virtualClusterModel.getUpstreamClusterForRoute(DIRECT_ROUTE_NAME))
-                .thenReturn(new UpstreamClusterModel(targetCluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured()));
+                .thenReturn(new UpstreamClusterModel(null, targetCluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured()));
         return virtualClusterModel;
     }
 
