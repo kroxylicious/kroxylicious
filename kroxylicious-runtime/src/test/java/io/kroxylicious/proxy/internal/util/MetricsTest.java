@@ -282,4 +282,86 @@ class MetricsTest {
                 .extracting(Counter::count)
                 .isEqualTo(2.0);
     }
+
+    @Test
+    void clientToProxyOpenedConnectionCounterShouldIncludeAllTags() {
+        // Given
+        var tls = new NegotiatedTlsParameters("TLSv1.3", "TLS_AES_256_GCM_SHA384", "X25519MLKEM768");
+        var counter = Metrics.clientToProxyOpenedConnectionCounter("my-cluster", "my-gateway", tls);
+
+        // When
+        counter.increment();
+
+        // Then
+        assertThat(simpleMeterRegistry.get("kroxylicious_client_to_proxy_opened_connections")
+                .tag("virtual_cluster", "my-cluster")
+                .tag("gateway", "my-gateway")
+                .tag("tls_protocol", "TLSv1.3")
+                .tag("tls_ciphersuite", "TLS_AES_256_GCM_SHA384")
+                .tag("tls_named_group", "X25519MLKEM768")
+                .counter())
+                .extracting(Counter::count)
+                .isEqualTo(1.0);
+    }
+
+    @Test
+    void clientToProxyOpenedConnectionCounterPlaintextHasEmptyTlsTags() {
+        // Given
+        var counter = Metrics.clientToProxyOpenedConnectionCounter("my-cluster", "my-gateway", NegotiatedTlsParameters.PLAINTEXT);
+
+        // When
+        counter.increment();
+
+        // Then
+        assertThat(simpleMeterRegistry.get("kroxylicious_client_to_proxy_opened_connections")
+                .tag("virtual_cluster", "my-cluster")
+                .tag("gateway", "my-gateway")
+                .tag("tls_protocol", "")
+                .tag("tls_ciphersuite", "")
+                .tag("tls_named_group", "")
+                .counter())
+                .extracting(Counter::count)
+                .isEqualTo(1.0);
+    }
+
+    @Test
+    void proxyToServerOpenedConnectionCounterShouldIncludeAllTags() {
+        // Given
+        var tls = new NegotiatedTlsParameters("TLSv1.3", "TLS_AES_256_GCM_SHA384", "X25519MLKEM768");
+        var counter = Metrics.proxyToServerOpenedConnectionCounter("my-cluster", "my-target", tls);
+
+        // When
+        counter.increment();
+
+        // Then
+        assertThat(simpleMeterRegistry.get("kroxylicious_proxy_to_server_opened_connections")
+                .tag("virtual_cluster", "my-cluster")
+                .tag("target_cluster", "my-target")
+                .tag("tls_protocol", "TLSv1.3")
+                .tag("tls_ciphersuite", "TLS_AES_256_GCM_SHA384")
+                .tag("tls_named_group", "X25519MLKEM768")
+                .counter())
+                .extracting(Counter::count)
+                .isEqualTo(1.0);
+    }
+
+    @Test
+    void proxyToServerOpenedConnectionCounterNullTargetClusterUsesUnnamedInline() {
+        // Given
+        var counter = Metrics.proxyToServerOpenedConnectionCounter("my-cluster", null, NegotiatedTlsParameters.PLAINTEXT);
+
+        // When
+        counter.increment();
+
+        // Then
+        assertThat(simpleMeterRegistry.get("kroxylicious_proxy_to_server_opened_connections")
+                .tag("virtual_cluster", "my-cluster")
+                .tag("target_cluster", Metrics.UNNAMED_INLINE_TARGET_CLUSTER)
+                .tag("tls_protocol", "")
+                .tag("tls_ciphersuite", "")
+                .tag("tls_named_group", "")
+                .counter())
+                .extracting(Counter::count)
+                .isEqualTo(1.0);
+    }
 }
