@@ -51,6 +51,7 @@ import io.kroxylicious.proxy.internal.routing.RouteDescriptor;
 import io.kroxylicious.proxy.internal.routing.UpstreamClusterModel;
 import io.kroxylicious.proxy.internal.util.ActivationToken;
 import io.kroxylicious.proxy.internal.util.Metrics;
+import io.kroxylicious.proxy.internal.util.NegotiatedTlsParameters;
 import io.kroxylicious.proxy.internal.util.StableKroxyliciousLinkGenerator;
 import io.kroxylicious.proxy.internal.util.VirtualClusterNode;
 import io.kroxylicious.proxy.model.VirtualClusterModel;
@@ -924,6 +925,7 @@ public class ClientConnectionStateMachine {
      * @param sslSession the negotiated TLS session
      */
     public void onClientTlsHandshakeSuccess(SSLSession sslSession) {
+        incrementOpenedConnectionMetric(NegotiatedTlsParameters.of(sslSession));
         this.clientSubjectManager.subjectFromTransport(sslSession, transportSubjectBuilder,
                 Objects.requireNonNull(frontendHandler).eventLoopExecutor(), this::onTransportSubjectBuilt);
     }
@@ -937,6 +939,7 @@ public class ClientConnectionStateMachine {
         if (!this.isTlsListener()) {
             this.clientSubjectManager.subjectFromTransport(null, this.transportSubjectBuilder,
                     frontendHandler.eventLoopExecutor(), this::onTransportSubjectBuilt);
+            incrementOpenedConnectionMetric(NegotiatedTlsParameters.PLAINTEXT);
         }
         frontendHandler.inClientActive();
 
@@ -1266,6 +1269,18 @@ public class ClientConnectionStateMachine {
                     .log("Drain interrupted by connection close — signalling drain policy from toClosed path");
             pendingDrainCallback.run();
         }
+    }
+
+    /**
+     * Increments the client-to-proxy opened-connection counter for this connection, labelled with the
+     * gateway and the negotiated TLS parameters (or {@link NegotiatedTlsParameters#PLAINTEXT} for a
+     * plain-text gateway). Called once per connection, when it is established: on a successful TLS
+     * handshake for a TLS gateway, or on becoming active for a plain-text gateway.
+     *
+     * @param tls the negotiated TLS parameters, or {@link NegotiatedTlsParameters#PLAINTEXT} for plain-text
+     */
+    private void incrementOpenedConnectionMetric(NegotiatedTlsParameters tls) {
+        Metrics.clientToProxyOpenedConnectionCounter(clusterName(), endpointBinding.endpointGateway().name(), tls).increment();
     }
 
     private void incrementAppropriateDisconnectsMetric(@Nullable DisconnectCause disconnectCause) {

@@ -67,6 +67,7 @@ import io.kroxylicious.proxy.internal.routing.DynamicRouting;
 import io.kroxylicious.proxy.internal.routing.RouteDescriptor;
 import io.kroxylicious.proxy.internal.routing.UpstreamClusterModel;
 import io.kroxylicious.proxy.internal.subject.DefaultSubjectBuilder;
+import io.kroxylicious.proxy.internal.util.NamedGroupResolver;
 import io.kroxylicious.proxy.internal.util.VirtualClusterNode;
 import io.kroxylicious.proxy.model.VirtualClusterModel;
 import io.kroxylicious.proxy.service.HostPort;
@@ -97,6 +98,7 @@ class ClientConnectionStateMachineTest {
             "1.1.1.1", "2.2.2.2", 46421, 9092, java.util.Map.of());
     private static final Offset<Double> CLOSE_ENOUGH = Offset.offset(0.00005);
     private static final String CLUSTER_NAME = "virtualClusterA";
+    private static final String GATEWAY_NAME = "gatewayA";
     private static final VirtualClusterNode VIRTUAL_CLUSTER_NODE = new VirtualClusterNode(CLUSTER_NAME, null);
     private static final VirtualClusterModel VIRTUAL_CLUSTER_MODEL = new VirtualClusterModel(CLUSTER_NAME,
             new DirectRouting("upstream", new TargetCluster("", Optional.empty())), false, false,
@@ -124,6 +126,7 @@ class ClientConnectionStateMachineTest {
         when(endpointBinding.nodeId()).thenReturn(null);
         when(endpointBinding.endpointGateway()).thenReturn(endpointGateway);
         when(endpointGateway.virtualCluster()).thenReturn(VIRTUAL_CLUSTER_MODEL);
+        lenient().when(endpointGateway.name()).thenReturn(GATEWAY_NAME);
         clientConnectionStateMachine = new ClientConnectionStateMachine(endpointBinding, new DefaultSubjectBuilder(List.of()),
                 new KafkaSession(KafkaSessionState.ESTABLISHING),
                 (remote, ccsm, vc, cn, ni, connectionCounter, errorCounter, backpressureMeter, connectionToken, tlsConfig) -> serverConnectionStateMachine);
@@ -160,6 +163,68 @@ class ClientConnectionStateMachineTest {
                 .satisfies(counter -> assertThat(counter.getId()).isNotNull())
                 .satisfies(counter -> assertThat(counter.count())
                         .isCloseTo(1.0, CLOSE_ENOUGH));
+    }
+
+    @Test
+    void shouldCountOpenedConnectionForPlaintextGateway() {
+        // Given
+
+        // When
+        clientConnectionStateMachine.onClientActive(frontendHandler);
+
+        // Then
+        assertThat(simpleMeterRegistry.get("kroxylicious_client_to_proxy_opened_connections")
+                .tag("virtual_cluster", CLUSTER_NAME)
+                .tag("gateway", GATEWAY_NAME)
+                .tag("tls_protocol", "")
+                .tag("tls_ciphersuite", "")
+                .tag("tls_named_group", "")
+                .counter())
+                .isNotNull()
+                .satisfies(counter -> assertThat(counter.count()).isCloseTo(1.0, CLOSE_ENOUGH));
+    }
+
+    @Test
+    void shouldCountOpenedConnectionForTlsGatewayOnHandshakeSuccess() {
+        // Given
+        when(endpointGateway.isUseTls()).thenReturn(true);
+        clientConnectionStateMachine.onClientActive(frontendHandler);
+        SSLSession sslSession = mock(SSLSession.class);
+        when(sslSession.getProtocol()).thenReturn("TLSv1.3");
+        when(sslSession.getCipherSuite()).thenReturn("TLS_AES_256_GCM_SHA384");
+
+        // When
+        clientConnectionStateMachine.onClientTlsHandshakeSuccess(sslSession);
+
+        // Then
+        var counter = simpleMeterRegistry.get("kroxylicious_client_to_proxy_opened_connections")
+                .tag("virtual_cluster", CLUSTER_NAME)
+                .tag("gateway", GATEWAY_NAME)
+                .tag("tls_protocol", "TLSv1.3")
+                .tag("tls_ciphersuite", "TLS_AES_256_GCM_SHA384")
+                .counter();
+        assertThat(counter).isNotNull();
+        assertThat(counter.count()).isCloseTo(1.0, CLOSE_ENOUGH);
+        // getNamedGroup() only exists from JDK 28 (JDK-8388519); assert the fallback only on JDKs that lack it.
+        String namedGroup = counter.getId().getTag("tls_named_group");
+        if (Runtime.version().feature() < 28) {
+            assertThat(namedGroup).isEqualTo(NamedGroupResolver.NOT_AVAILABLE);
+        }
+        else {
+            assertThat(namedGroup).isNotEmpty();
+        }
+    }
+
+    @Test
+    void shouldNotCountOpenedConnectionForTlsGatewayBeforeHandshake() {
+        // Given
+        when(endpointGateway.isUseTls()).thenReturn(true);
+
+        // When
+        clientConnectionStateMachine.onClientActive(frontendHandler);
+
+        // Then
+        assertThat(simpleMeterRegistry.find("kroxylicious_client_to_proxy_opened_connections").counter()).isNull();
     }
 
     @ParameterizedTest
@@ -1280,6 +1345,8 @@ class ClientConnectionStateMachineTest {
         // Given
         clientConnectionStateMachine.onClientActive(frontendHandler);
         SSLSession sslSession = mock(SSLSession.class);
+        when(sslSession.getProtocol()).thenReturn("TLSv1.3");
+        when(sslSession.getCipherSuite()).thenReturn("TLS_AES_256_GCM_SHA384");
         AtomicBoolean executorUsed = new AtomicBoolean(false);
         when(frontendHandler.eventLoopExecutor()).thenReturn(command -> {
             executorUsed.set(true);

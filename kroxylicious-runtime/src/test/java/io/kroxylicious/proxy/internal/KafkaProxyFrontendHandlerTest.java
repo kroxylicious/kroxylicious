@@ -187,6 +187,7 @@ class KafkaProxyFrontendHandlerTest {
         // Given
         VirtualClusterModel virtualClusterModel = mockVirtualClusterModel(CLUSTER_NAME);
         VirtualClusterGatewayModel virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         when(virtualClusterListenerModel.virtualCluster()).thenReturn(virtualClusterModel);
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
@@ -209,6 +210,7 @@ class KafkaProxyFrontendHandlerTest {
         // Given
         VirtualClusterModel virtualClusterModel = mockVirtualClusterModel("cluster");
         VirtualClusterGatewayModel virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         when(virtualClusterListenerModel.virtualCluster()).thenReturn(virtualClusterModel);
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
@@ -231,6 +233,7 @@ class KafkaProxyFrontendHandlerTest {
         // Given
         VirtualClusterModel virtualClusterModel = mockVirtualClusterModel("cluster");
         VirtualClusterGatewayModel virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         when(virtualClusterListenerModel.virtualCluster()).thenReturn(virtualClusterModel);
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
@@ -269,6 +272,7 @@ class KafkaProxyFrontendHandlerTest {
 
         VirtualClusterModel virtualClusterModel = mockVirtualClusterModel("cluster");
         VirtualClusterGatewayModel virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
         when(endpointBinding.nodeId()).thenReturn(null);
@@ -297,6 +301,7 @@ class KafkaProxyFrontendHandlerTest {
         // Given
         VirtualClusterModel virtualClusterModel = mockVirtualClusterModel("cluster-for-oversize-frame");
         VirtualClusterGatewayModel virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
         when(endpointBinding.nodeId()).thenReturn(null);
@@ -325,6 +330,7 @@ class KafkaProxyFrontendHandlerTest {
         // Given
         VirtualClusterModel virtualClusterModel = mockVirtualClusterModel("cluster");
         VirtualClusterGatewayModel virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         when(virtualClusterListenerModel.virtualCluster()).thenReturn(virtualClusterModel);
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
@@ -371,6 +377,7 @@ class KafkaProxyFrontendHandlerTest {
 
         VirtualClusterModel virtualCluster = mockVirtualClusterModel("cluster");
         var virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         var endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.nodeId()).thenReturn(null);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
@@ -420,6 +427,7 @@ class KafkaProxyFrontendHandlerTest {
         // Given
         VirtualClusterModel virtualClusterModel = mockVirtualClusterModel("cluster");
         VirtualClusterGatewayModel virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         when(virtualClusterListenerModel.virtualCluster()).thenReturn(virtualClusterModel);
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
@@ -454,6 +462,7 @@ class KafkaProxyFrontendHandlerTest {
         VirtualClusterModel model = mockVirtualClusterModel("cluster");
         when(model.getClusterName()).thenReturn(CLUSTER_NAME);
         VirtualClusterGatewayModel virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         when(virtualClusterListenerModel.virtualCluster()).thenReturn(model);
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
@@ -578,6 +587,7 @@ class KafkaProxyFrontendHandlerTest {
         var dp = new DelegatingDecodePredicate();
         var virtualCluster = mockVirtualClusterModel("test-cluster");
         var virtualClusterListenerModel = mock(VirtualClusterGatewayModel.class);
+        when(virtualClusterListenerModel.name()).thenReturn("gateway");
         when(virtualClusterListenerModel.virtualCluster()).thenReturn(virtualCluster);
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         when(endpointBinding.endpointGateway()).thenReturn(virtualClusterListenerModel);
