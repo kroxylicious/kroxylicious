@@ -188,6 +188,9 @@
                             <skip>${skipDocs}</skip>
                             <!-- jbang plugin has a somewhat funky handling of cwd, https://github.com/jbangdev/jbang/issues/2062 -->
                             <script>${project.build.directory}/jbang/generated-sources/io/kroxylicious/Webify.java</script>
+                            <jbangargs>
+                                <jbangarg>--verbose</jbangarg>
+                            </jbangargs>
                             <args>
                                 <arg>--project-version=${project.version}</arg>
                                 <arg>--src-dir=${project.build.directory}/docs/embedded/</arg>
@@ -218,6 +221,9 @@
                             <!-- jbang plugin has a somewhat funky handling of cwd, https://github.com/jbangdev/jbang/issues/2062 -->
                             <!--suppress UnresolvedMavenProperty -->
                             <script>${rootdir}/scripts/websiteReleaseAssets.java</script>
+                            <jbangargs>
+                                <jbangarg>--verbose</jbangarg>
+                            </jbangargs>
                             <args>
                                 <arg>--project-version=${project.version}</arg>
                                 <!--suppress UnresolvedMavenProperty -->
