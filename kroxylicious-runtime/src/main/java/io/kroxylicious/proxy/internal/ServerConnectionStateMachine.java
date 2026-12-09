@@ -375,7 +375,7 @@ class ServerConnectionStateMachine {
     void onServerActive(@Nullable SSLSession sslSession) {
         if (state instanceof ServerConnectionState.Connecting connecting) {
             setState(connecting.toActive());
-            incrementOpenedConnectionMetric(sslSession);
+            onServerConnectionEstablished(connecting.remote(), sslSession);
             proxyToServerConnectionToken.acquire();
             flushPendingRequests();
             ccsm.onServerConnectionActive();
@@ -386,16 +386,20 @@ class ServerConnectionStateMachine {
     }
 
     /**
-     * Increments the proxy-to-server opened-connection counter for this connection, labelled with the
-     * target cluster and the negotiated TLS parameters (or {@link NegotiatedTlsParameters#PLAINTEXT} for a
-     * plain-text connection). Called once per connection, when it becomes active: on a successful TLS
+     * Records that the proxy-to-server connection has been established: increments the opened-connection
+     * counter and emits the connection log line, both labelled with the target cluster and (for TLS) the
+     * negotiated TLS parameters. Called once per connection, when it becomes active: on a successful TLS
      * handshake for a TLS upstream, or on channel activation for a plain-text upstream.
      *
+     * @param remote the upstream broker address
      * @param sslSession the negotiated TLS session, or null for a plain-text connection
      */
-    private void incrementOpenedConnectionMetric(@Nullable SSLSession sslSession) {
+    private void onServerConnectionEstablished(HostPort remote, @Nullable SSLSession sslSession) {
+        NegotiatedTlsParameters tls = sslSession != null ? NegotiatedTlsParameters.of(sslSession) : null;
         Metrics.proxyToServerOpenedConnectionCounter(clusterName, upstreamClusterModel.clusterName(),
-                sslSession != null ? NegotiatedTlsParameters.of(sslSession) : NegotiatedTlsParameters.PLAINTEXT).increment();
+                tls != null ? tls : NegotiatedTlsParameters.PLAINTEXT).increment();
+        ConnectionLog.serverConnectionEstablished(ccsm.sessionId(), clusterName, upstreamClusterModel.clusterName(),
+                HostPort.asString(remote.host(), remote.port()), tls);
     }
 
     void onServerInactive() {

@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
+import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 
 import org.assertj.core.data.Offset;
@@ -185,13 +186,14 @@ class ClientConnectionStateMachineTest {
     }
 
     @Test
-    void shouldCountOpenedConnectionForTlsGatewayOnHandshakeSuccess() {
+    void shouldCountOpenedConnectionForTlsGatewayOnHandshakeSuccess() throws SSLPeerUnverifiedException {
         // Given
         when(endpointGateway.isUseTls()).thenReturn(true);
         clientConnectionStateMachine.onClientActive(frontendHandler);
         SSLSession sslSession = mock(SSLSession.class);
         when(sslSession.getProtocol()).thenReturn("TLSv1.3");
         when(sslSession.getCipherSuite()).thenReturn("TLS_AES_256_GCM_SHA384");
+        when(sslSession.getPeerPrincipal()).thenThrow(new SSLPeerUnverifiedException("no client certificate"));
 
         // When
         clientConnectionStateMachine.onClientTlsHandshakeSuccess(sslSession);
@@ -1341,12 +1343,13 @@ class ClientConnectionStateMachineTest {
     }
 
     @Test
-    void onClientTlsHandshakeSuccessPassesExecutorToSubjectManager() {
+    void onClientTlsHandshakeSuccessPassesExecutorToSubjectManager() throws SSLPeerUnverifiedException {
         // Given
         clientConnectionStateMachine.onClientActive(frontendHandler);
         SSLSession sslSession = mock(SSLSession.class);
         when(sslSession.getProtocol()).thenReturn("TLSv1.3");
         when(sslSession.getCipherSuite()).thenReturn("TLS_AES_256_GCM_SHA384");
+        when(sslSession.getPeerPrincipal()).thenThrow(new SSLPeerUnverifiedException("no client certificate"));
         AtomicBoolean executorUsed = new AtomicBoolean(false);
         when(frontendHandler.eventLoopExecutor()).thenReturn(command -> {
             executorUsed.set(true);

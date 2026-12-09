@@ -6,6 +6,7 @@
 
 package io.kroxylicious.proxy.internal;
 
+import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 
 import org.slf4j.Logger;
@@ -925,7 +927,7 @@ public class ClientConnectionStateMachine {
      * @param sslSession the negotiated TLS session
      */
     public void onClientTlsHandshakeSuccess(SSLSession sslSession) {
-        incrementOpenedConnectionMetric(NegotiatedTlsParameters.of(sslSession));
+        onClientConnectionEstablished(sslSession);
         this.clientSubjectManager.subjectFromTransport(sslSession, transportSubjectBuilder,
                 Objects.requireNonNull(frontendHandler).eventLoopExecutor(), this::onTransportSubjectBuilt);
     }
@@ -939,7 +941,7 @@ public class ClientConnectionStateMachine {
         if (!this.isTlsListener()) {
             this.clientSubjectManager.subjectFromTransport(null, this.transportSubjectBuilder,
                     frontendHandler.eventLoopExecutor(), this::onTransportSubjectBuilt);
-            incrementOpenedConnectionMetric(NegotiatedTlsParameters.PLAINTEXT);
+            onClientConnectionEstablished(null);
         }
         frontendHandler.inClientActive();
 
@@ -1272,15 +1274,45 @@ public class ClientConnectionStateMachine {
     }
 
     /**
-     * Increments the client-to-proxy opened-connection counter for this connection, labelled with the
-     * gateway and the negotiated TLS parameters (or {@link NegotiatedTlsParameters#PLAINTEXT} for a
-     * plain-text gateway). Called once per connection, when it is established: on a successful TLS
-     * handshake for a TLS gateway, or on becoming active for a plain-text gateway.
+     * Records that the client-to-proxy connection has been established: increments the opened-connection
+     * counter and emits the connection log line, both labelled with the gateway and (for TLS) the
+     * negotiated TLS parameters. Called once per connection: on a successful TLS handshake for a TLS
+     * gateway, or on becoming active for a plain-text gateway.
      *
-     * @param tls the negotiated TLS parameters, or {@link NegotiatedTlsParameters#PLAINTEXT} for plain-text
+     * @param sslSession the negotiated TLS session, or null for a plain-text connection
      */
-    private void incrementOpenedConnectionMetric(NegotiatedTlsParameters tls) {
-        Metrics.clientToProxyOpenedConnectionCounter(clusterName(), endpointBinding.endpointGateway().name(), tls).increment();
+    private void onClientConnectionEstablished(@Nullable SSLSession sslSession) {
+        NegotiatedTlsParameters tls = sslSession != null ? NegotiatedTlsParameters.of(sslSession) : null;
+        Metrics.clientToProxyOpenedConnectionCounter(clusterName(), endpointBinding.endpointGateway().name(),
+                tls != null ? tls : NegotiatedTlsParameters.PLAINTEXT).increment();
+        ConnectionLog.clientConnectionEstablished(sessionId(), clusterName(), endpointBinding.endpointGateway().name(),
+                clientAddressString(), sslSession != null ? clientCertificateSubject(sslSession) : null, tls);
+    }
+
+    /**
+     * The client address as {@code host:port}: the PROXY protocol source address when a PROXY header was
+     * received, otherwise the client socket's remote address.
+     */
+    private String clientAddressString() {
+        Optional<ClientProxyProtocolContext> proxyProtocolContext = clientProxyProtocolContext();
+        if (proxyProtocolContext.isPresent() && proxyProtocolContext.get().sourceAddress() instanceof InetSocketAddress isa) {
+            return HostPort.asString(isa.getHostString(), isa.getPort());
+        }
+        var frontend = Objects.requireNonNull(frontendHandler);
+        return HostPort.asString(frontend.remoteHost(), frontend.remotePort());
+    }
+
+    /**
+     * The subject name of the client certificate, or null when the client presented no certificate.
+     */
+    @Nullable
+    private static String clientCertificateSubject(SSLSession sslSession) {
+        try {
+            return sslSession.getPeerPrincipal().getName();
+        }
+        catch (SSLPeerUnverifiedException e) {
+            return null;
+        }
     }
 
     private void incrementAppropriateDisconnectsMetric(@Nullable DisconnectCause disconnectCause) {
