@@ -12,6 +12,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 
+import javax.net.ssl.SSLSession;
+
 import org.slf4j.Logger;
 import org.slf4j.event.Level;
 import org.slf4j.spi.LoggingEventBuilder;
@@ -42,6 +44,7 @@ import io.kroxylicious.proxy.internal.tls.ServerTlsCredentialSupplierContextImpl
 import io.kroxylicious.proxy.internal.tls.TlsCredentialsImpl;
 import io.kroxylicious.proxy.internal.util.ActivationToken;
 import io.kroxylicious.proxy.internal.util.Metrics;
+import io.kroxylicious.proxy.internal.util.NegotiatedTlsParameters;
 import io.kroxylicious.proxy.model.VirtualClusterModel;
 import io.kroxylicious.proxy.service.HostPort;
 import io.kroxylicious.proxy.tag.VisibleForTesting;
@@ -369,9 +372,10 @@ class ServerConnectionStateMachine {
         return new MetricEmittingKafkaMessageListener(serverToProxyMessageCounterProvider, serverToProxyMessageSizeDistributionProvider);
     }
 
-    void onServerActive() {
+    void onServerActive(@Nullable SSLSession sslSession) {
         if (state instanceof ServerConnectionState.Connecting connecting) {
             setState(connecting.toActive());
+            incrementOpenedConnectionMetric(sslSession);
             proxyToServerConnectionToken.acquire();
             flushPendingRequests();
             ccsm.onServerConnectionActive();
@@ -379,6 +383,19 @@ class ServerConnectionStateMachine {
         else {
             ccsm.illegalState("Server became active while not in the connecting state");
         }
+    }
+
+    /**
+     * Increments the proxy-to-server opened-connection counter for this connection, labelled with the
+     * target cluster and the negotiated TLS parameters (or {@link NegotiatedTlsParameters#PLAINTEXT} for a
+     * plain-text connection). Called once per connection, when it becomes active: on a successful TLS
+     * handshake for a TLS upstream, or on channel activation for a plain-text upstream.
+     *
+     * @param sslSession the negotiated TLS session, or null for a plain-text connection
+     */
+    private void incrementOpenedConnectionMetric(@Nullable SSLSession sslSession) {
+        Metrics.proxyToServerOpenedConnectionCounter(clusterName, upstreamClusterModel.clusterName(),
+                sslSession != null ? NegotiatedTlsParameters.of(sslSession) : NegotiatedTlsParameters.PLAINTEXT).increment();
     }
 
     void onServerInactive() {
