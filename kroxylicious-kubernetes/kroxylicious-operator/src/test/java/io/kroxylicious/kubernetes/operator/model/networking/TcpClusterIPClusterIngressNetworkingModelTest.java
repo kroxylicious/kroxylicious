@@ -424,6 +424,16 @@ class TcpClusterIPClusterIngressNetworkingModelTest {
     }
 
     @Test
+    void ingressPortsIncludesBootstrapAndNodePorts() {
+        // Given
+        ClusterIngressNetworkingModel instance = new TcpClusterIPClusterIngressNetworkingModel(PROXY, VIRTUAL_KAFKA_CLUSTER, INGRESS,
+                List.of(createNodeIdRange("a", 1, 3)), 1, 4);
+
+        // When / Then
+        assertThat(instance.ingressPorts()).containsExactly(1, 2, 3, 4);
+    }
+
+    @Test
     void identifyingProxyContainerPortsMultipleRanges() {
         ClusterIngressNetworkingModel instance = new TcpClusterIPClusterIngressNetworkingModel(PROXY, VIRTUAL_KAFKA_CLUSTER, INGRESS,
                 List.of(createNodeIdRange("a", 1L, 1L), createNodeIdRange("b", 3L, 4L)), 1, 4);

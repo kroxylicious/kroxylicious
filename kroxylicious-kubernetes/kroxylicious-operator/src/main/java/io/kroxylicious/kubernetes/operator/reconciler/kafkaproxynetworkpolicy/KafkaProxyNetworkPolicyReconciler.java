@@ -9,7 +9,6 @@ package io.kroxylicious.kubernetes.operator.reconciler.kafkaproxynetworkpolicy;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +57,7 @@ import io.kroxylicious.kubernetes.operator.checksum.MetadataChecksumGenerator;
 import io.kroxylicious.kubernetes.operator.eventsource.EventSourceBuilder;
 import io.kroxylicious.kubernetes.operator.eventsource.Ref;
 import io.kroxylicious.kubernetes.operator.informer.SharedInformerManager;
+import io.kroxylicious.kubernetes.operator.networkpolicy.EffectiveKafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.operator.networkpolicy.ErrorPolicyTarget;
 import io.kroxylicious.kubernetes.operator.networkpolicy.PolicyTarget;
 import io.kroxylicious.kubernetes.operator.networkpolicy.PolicyTargets;
@@ -112,15 +112,6 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
     static final String ALL_PROXY_FILTERS_EVENT_SOURCE_NAME = "allFiltersOfProxy";
     /** Event source name for every {@code KafkaProxyNetworkPolicy} targeting the same proxy. */
     static final String POLICIES_EVENT_SOURCE_NAME = "policies";
-
-    /**
-     * The effective-policy order: ascending {@code metadata.creationTimestamp}, then
-     * {@code metadata.name}. The first policy in this order wins.
-     */
-    static final Comparator<KafkaProxyNetworkPolicy> EFFECTIVE_POLICY_ORDER = Comparator
-            .comparing((KafkaProxyNetworkPolicy policy) -> policy.getMetadata().getCreationTimestamp(),
-                    Comparator.nullsFirst(Comparator.naturalOrder()))
-            .thenComparing(ResourcesUtil::name);
 
     private record EntryResult<T extends HasMetadata>(String refName, PolicyTarget<T> target) {
 
@@ -384,8 +375,7 @@ public class KafkaProxyNetworkPolicyReconciler implements Reconciler<KafkaProxyN
                 .filter(policy -> Objects.equals(proxyName, KafkaProxyNetworkPolicyEventSourceMappers.proxyName(policy)))
                 .forEach(policy -> policiesByName.putIfAbsent(name(policy), policy));
         policiesByName.putIfAbsent(name(kafkaProxyNetworkPolicy), kafkaProxyNetworkPolicy);
-        KafkaProxyNetworkPolicy effective = policiesByName.values().stream()
-                .min(EFFECTIVE_POLICY_ORDER)
+        KafkaProxyNetworkPolicy effective = EffectiveKafkaProxyNetworkPolicy.select(policiesByName.values())
                 .orElse(kafkaProxyNetworkPolicy);
         if (name(effective).equals(name(kafkaProxyNetworkPolicy))) {
             return Optional.empty();

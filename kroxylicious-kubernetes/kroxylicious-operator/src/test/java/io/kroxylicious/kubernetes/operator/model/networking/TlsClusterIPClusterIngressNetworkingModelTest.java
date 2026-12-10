@@ -284,6 +284,16 @@ class TlsClusterIPClusterIngressNetworkingModelTest {
     }
 
     @Test
+    void ingressPortsIsTheSharedSniPort() {
+        // Given
+        ClusterIngressNetworkingModel instance = new TlsClusterIPClusterIngressNetworkingModel(PROXY, VIRTUAL_KAFKA_CLUSTER, INGRESS,
+                List.of(createNodeIdRange("a", 1, 3)), TLS, TEST_SNI_PORT);
+
+        // When / Then
+        assertThat(instance.ingressPorts()).containsExactly(TEST_SNI_PORT.containerPort());
+    }
+
+    @Test
     void identifyingProxyContainerPortsEmpty() {
         ClusterIngressNetworkingModel instance = new TlsClusterIPClusterIngressNetworkingModel(PROXY, VIRTUAL_KAFKA_CLUSTER, INGRESS,
                 List.of(createNodeIdRange("a", 1, 3)), TLS, TEST_SNI_PORT);

@@ -406,6 +406,17 @@ class RouteClusterIngressNetworkingModelTest {
     }
 
     @Test
+    void ingressPortsIsTheSharedSniPort() {
+        // Given
+        ClusterIngressNetworkingModel instance = new RouteClusterIngressNetworkingModel(PROXY, VIRTUAL_KAFKA_CLUSTER, INGRESS, ROUTE, List.of(NODE_ID_RANGE), TLS,
+                TEST_SNI_PORT,
+                List.of());
+
+        // When / Then
+        assertThat(instance.ingressPorts()).containsExactly(TEST_SNI_PORT.containerPort());
+    }
+
+    @Test
     void identifyingProxyContainerPortsEmpty() {
         ClusterIngressNetworkingModel instance = new RouteClusterIngressNetworkingModel(PROXY, VIRTUAL_KAFKA_CLUSTER, INGRESS, ROUTE, List.of(NODE_ID_RANGE), TLS,
                 TEST_SNI_PORT,

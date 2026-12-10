@@ -7,6 +7,7 @@
 package io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -16,7 +17,9 @@ import io.fabric8.kubernetes.api.model.VolumeMount;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
 
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
+import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
 import io.kroxylicious.kubernetes.operator.StatusFactory;
 import io.kroxylicious.kubernetes.operator.model.ProxyModel;
@@ -25,7 +28,9 @@ import io.kroxylicious.proxy.tag.VisibleForTesting;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
-record KafkaProxyContext(StatusFactory<VirtualKafkaCluster> virtualKafkaClusterStatusFactory,
+record KafkaProxyContext(@Nullable KafkaProxyNetworkPolicy policy,
+                         KpnpAbsencePolicy kpnpAbsent,
+                         StatusFactory<VirtualKafkaCluster> virtualKafkaClusterStatusFactory,
                          ProxyModel model,
                          Optional<Configuration> configuration,
                          List<Volume> volumes,
@@ -35,6 +40,8 @@ record KafkaProxyContext(StatusFactory<VirtualKafkaCluster> virtualKafkaClusterS
     static final String KEY_CTX = KafkaProxyContext.class.getName();
 
     static void init(Context<KafkaProxy> context,
+                     @Nullable KafkaProxyNetworkPolicy policy,
+                     KpnpAbsencePolicy kpnpAbsent,
                      StatusFactory<VirtualKafkaCluster> virtualKafkaClusterStatusFactory,
                      ProxyModel model,
                      @Nullable ConfigurationFragment<Configuration> configuration) {
@@ -51,6 +58,8 @@ record KafkaProxyContext(StatusFactory<VirtualKafkaCluster> virtualKafkaClusterS
         }
         rc.put(KEY_CTX,
                 new KafkaProxyContext(
+                        policy,
+                        Objects.requireNonNull(kpnpAbsent),
                         virtualKafkaClusterStatusFactory,
                         model,
                         fragmentOpt.map(ConfigurationFragment::fragment),

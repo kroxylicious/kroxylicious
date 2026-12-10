@@ -33,6 +33,7 @@ import io.fabric8.kubernetes.api.model.VolumeMount;
 import io.fabric8.kubernetes.api.model.VolumeMountBuilder;
 import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.fabric8.kubernetes.api.model.apps.DeploymentStatus;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.client.ResourceNotFoundException;
 import io.javaoperatorsdk.operator.OperatorException;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
@@ -50,11 +51,14 @@ import io.kroxylicious.kubernetes.api.common.CipherSuites;
 import io.kroxylicious.kubernetes.api.common.Condition;
 import io.kroxylicious.kubernetes.api.common.LocalRef;
 import io.kroxylicious.kubernetes.api.common.Protocols;
+import io.kroxylicious.kubernetes.api.common.ProxyRef;
 import io.kroxylicious.kubernetes.api.common.TrustAnchorRef;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProtocolFilter;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProtocolFilterSpec;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicySpec;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxySpec;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyStatus;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaService;
@@ -63,6 +67,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
 import io.kroxylicious.kubernetes.api.v1alpha1.virtualkafkaclusterspec.TlsSubjectBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.virtualkafkaclusterspec.ingresses.Tls.TlsClientAuthentication;
 import io.kroxylicious.kubernetes.operator.DeploymentReadyCondition;
+import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.OperatorLoggingKeys;
 import io.kroxylicious.kubernetes.operator.ResourceState;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
@@ -79,6 +84,7 @@ import io.kroxylicious.kubernetes.operator.model.ProxyModel;
 import io.kroxylicious.kubernetes.operator.model.ProxyModelBuilder;
 import io.kroxylicious.kubernetes.operator.model.networking.ClusterIngressNetworkingModel;
 import io.kroxylicious.kubernetes.operator.model.networking.ProxyNetworkingModel;
+import io.kroxylicious.kubernetes.operator.networkpolicy.EffectiveKafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxyingress.IsOpenshiftRouteSupportedActivationCondition;
 import io.kroxylicious.kubernetes.operator.reconciler.virtualkafkacluster.VirtualKafkaClusterReconciler;
 import io.kroxylicious.kubernetes.operator.resolver.ClusterResolutionResult;
@@ -143,6 +149,14 @@ import static io.kroxylicious.kubernetes.operator.ResourcesUtil.namespace;
                 type = ClusterRouteDependentResource.class,
                 dependsOn = { KafkaProxyReconciler.CLUSTERS_DEP },
                 activationCondition = IsOpenshiftRouteSupportedActivationCondition.class
+        ),
+        // Deliberately not dependsOn(CLUSTERS_DEP): when a proxy has no clusters the config
+        // precondition is false, and JOSDK deletes the resources of dependents downstream of it.
+        // Proxy-level policies must survive that transition; target policies are pruned by the
+        // dependent resource itself.
+        @Dependent(
+                name = KafkaProxyReconciler.NETWORK_POLICIES_DEP,
+                type = NetworkPolicyDependentResource.class
         )
 })
 // @formatter:on
@@ -156,6 +170,9 @@ public class KafkaProxyReconciler implements
     static final String CONFIG_DEP = "config";
     static final String DEPLOYMENT_DEP = "deployment";
     static final String CLUSTERS_DEP = "clusters";
+    static final String NETWORK_POLICIES_DEP = "network-policies";
+    /** Event source name for the {@code KafkaProxyNetworkPolicy} resources targeting the proxy. */
+    static final String KPNP_EVENT_SOURCE_NAME = "kafkaProxyNetworkPolicies";
     private static final String SECRET_PLURAL = "secrets";
     private static final String CONFIGMAP_PLURAL = "configmaps";
     static final String ROUTES_DEP = "routes";
@@ -173,17 +190,31 @@ public class KafkaProxyReconciler implements
     private final Clock clock;
     private final SecureConfigInterpolator secureConfigInterpolator;
     private final KafkaProxyStatusFactory statusFactory;
+    private final KpnpAbsencePolicy kpnpAbsent;
+
+    /**
+     * Constructs a reconciler for KafkaProxy resources, using the development default for
+     * {@code KROXYLICIOUS_KPNP_ABSENT}.
+     *
+     * @param clock the clock used for condition timestamps
+     * @param secureConfigInterpolator the interpolator for resolving secure config template expressions
+     */
+    public KafkaProxyReconciler(Clock clock, SecureConfigInterpolator secureConfigInterpolator) {
+        this(clock, secureConfigInterpolator, KpnpAbsencePolicy.NO_NP);
+    }
 
     /**
      * Constructs a reconciler for KafkaProxy resources.
      *
      * @param clock the clock used for condition timestamps
      * @param secureConfigInterpolator the interpolator for resolving secure config template expressions
+     * @param kpnpAbsent the policy to apply when a proxy has no {@code KafkaProxyNetworkPolicy}
      */
-    public KafkaProxyReconciler(Clock clock, SecureConfigInterpolator secureConfigInterpolator) {
+    public KafkaProxyReconciler(Clock clock, SecureConfigInterpolator secureConfigInterpolator, KpnpAbsencePolicy kpnpAbsent) {
         this.statusFactory = new KafkaProxyStatusFactory(Objects.requireNonNull(clock));
         this.clock = clock;
         this.secureConfigInterpolator = secureConfigInterpolator;
+        this.kpnpAbsent = Objects.requireNonNull(kpnpAbsent);
     }
 
     /**
@@ -207,7 +238,12 @@ public class KafkaProxyReconciler implements
         if (hasClusters) {
             fragment = generateProxyConfig(model, proxy);
         }
+        KafkaProxyNetworkPolicy effectivePolicy = EffectiveKafkaProxyNetworkPolicy
+                .select(context.getSecondaryResources(KafkaProxyNetworkPolicy.class))
+                .orElse(null);
         KafkaProxyContext.init(context,
+                effectivePolicy,
+                kpnpAbsent,
                 VirtualKafkaClusterReconciler.newStatusFactory(clock),
                 model,
                 fragment);
@@ -705,7 +741,33 @@ public class KafkaProxyReconciler implements
                 EventSourceBuilder.forSecondary(context, KafkaProxyIngress.class)
                         .withName("ingresses")
                         .withRelationship(Ref.toPrimary(ingress -> ingress.getSpec().getProxyRef()))
+                        .build(),
+                EventSourceBuilder.forSecondary(context, KafkaProxyNetworkPolicy.class)
+                        .withName(KPNP_EVENT_SOURCE_NAME)
+                        .withRelationship(Ref.toPrimary(KafkaProxyReconciler::policyProxyRef))
+                        .withoutFreshStatus()
+                        .build(),
+                EventSourceBuilder.forSecondary(context, NetworkPolicy.class)
+                        .withName(NetworkPolicyDependentResource.EVENT_SOURCE_NAME)
+                        .withMappers(NetworkPolicyEventSourceMappers.networkPoliciesOfProxy(context),
+                                NetworkPolicyEventSourceMappers.networkPolicyToProxy(context))
                         .build());
+    }
+
+    /**
+     * Extracts the {@code KafkaProxy} reference from a {@code KafkaProxyNetworkPolicy}, tolerating
+     * a missing spec (the schema requires the nested fields, but the API server admits an absent
+     * spec, so the mappers must not assume it is present).
+     *
+     * @param kpnp the policy
+     * @return its {@code spec.kafkaProxy.proxyRef}, or {@code null} when absent
+     */
+    @Nullable
+    static ProxyRef policyProxyRef(KafkaProxyNetworkPolicy kpnp) {
+        return Optional.ofNullable(kpnp.getSpec())
+                .map(KafkaProxyNetworkPolicySpec::getKafkaProxy)
+                .map(io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxynetworkpolicyspec.KafkaProxy::getProxyRef)
+                .orElse(null);
     }
 
     private static Optional<AllowDeny<String>> buildProtocols(@Nullable Protocols protocols) {

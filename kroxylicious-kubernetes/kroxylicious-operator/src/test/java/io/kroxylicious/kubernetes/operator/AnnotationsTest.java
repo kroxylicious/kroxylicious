@@ -74,6 +74,27 @@ class AnnotationsTest {
     }
 
     @Test
+    void annotateWithNetworkPolicyInputHash() {
+        ObjectMetaFluent<?> meta = new ObjectMetaFluent<>();
+        String inputHash = "input-hash";
+        Annotations.annotateWithNetworkPolicyInputHash(meta, inputHash);
+        assertThat(meta.getAnnotations()).containsEntry(Annotations.NETWORK_POLICY_INPUT_HASH_ANNOTATION_KEY, inputHash);
+    }
+
+    @Test
+    void annotateWithNullNetworkPolicyInputHash() {
+        ObjectMetaFluent<?> meta = new ObjectMetaFluent<>();
+        assertThatThrownBy(() -> Annotations.annotateWithNetworkPolicyInputHash(meta, null))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void annotateNullMetaFluentWithNetworkPolicyInputHash() {
+        assertThatThrownBy(() -> Annotations.annotateWithNetworkPolicyInputHash(null, "input-hash"))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void annotateHasMetadataWithReferentChecksum() {
         String checksum = "checksum";
         HasMetadata resource = new ServiceBuilder().build();

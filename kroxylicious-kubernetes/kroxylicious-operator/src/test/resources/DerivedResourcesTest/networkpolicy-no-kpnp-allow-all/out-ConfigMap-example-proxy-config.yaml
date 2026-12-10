@@ -1,0 +1,52 @@
+#
+# Copyright Kroxylicious Authors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+apiVersion: "v1"
+kind: "ConfigMap"
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: "kroxylicious-operator"
+    app.kubernetes.io/name: "kroxylicious"
+    app.kubernetes.io/component: "proxy"
+    app.kubernetes.io/instance: "example"
+  name: "example-proxy-config"
+  namespace: "proxy-ns"
+  ownerReferences:
+  - apiVersion: "kroxylicious.io/v1alpha1"
+    kind: "KafkaProxy"
+    name: "example"
+    uid: "00000000-0000-0000-0000-000000000001"
+data:
+  proxy-config.yaml: |-
+    ---
+    management:
+      endpoints:
+        prometheus: {}
+    clusterDefinitions:
+    - name: "fooref"
+      bootstrapServers: "my-cluster-kafka-bootstrap.kafka.svc.cluster.local:9092"
+      bootstrapServerSelection:
+        strategy: "round-robin"
+    filterDefinitions:
+    - name: "filter-one.KafkaProtocolFilter.kroxylicious.io"
+      type: "org.example.some.java.Class"
+      config:
+        filterOneConfig: true
+    virtualClusters:
+    - name: "foo"
+      target:
+        cluster: "fooref"
+      gateways:
+      - name: "cluster-ip"
+        portIdentifiesNode:
+          bootstrapAddress: "localhost:9292"
+          advertisedBrokerAddressPattern: "foo-cluster-ip-bootstrap.proxy-ns.svc.cluster.local"
+          nodeIdRanges:
+          - name: "default"
+            start: 0
+            end: 2
+      filters:
+      - "filter-one.KafkaProtocolFilter.kroxylicious.io"

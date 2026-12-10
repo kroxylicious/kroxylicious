@@ -153,6 +153,16 @@ class LoadBalancerClusterIngressNetworkingModelTest {
     }
 
     @Test
+    void ingressPortsIsTheSharedSniPort() {
+        // Given
+        LoadBalancerClusterIngressNetworkingModel model = new LoadBalancerClusterIngressNetworkingModel(VIRTUAL_KAFKA_CLUSTER, INGRESS, LOAD_BALANCER, TLS,
+                TEST_SNI_PORT);
+
+        // When / Then
+        assertThat(model.ingressPorts()).containsExactly(TEST_SNI_PORT.containerPort());
+    }
+
+    @Test
     void sharedLoadBalancerServiceBootstrapServers() {
         // given
         LoadBalancerClusterIngressNetworkingModel model = new LoadBalancerClusterIngressNetworkingModel(VIRTUAL_KAFKA_CLUSTER, INGRESS, LOAD_BALANCER, TLS,

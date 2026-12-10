@@ -67,7 +67,8 @@ public class ProxyDeploymentDependentResource
     public static final String CONFIG_VOLUME = "config-volume";
     /** Absolute path within the proxy container where the configuration file is mounted. */
     public static final String CONFIG_PATH_IN_CONTAINER = "/opt/kroxylicious/config/" + ProxyConfigDependentResource.CONFIG_YAML_KEY;
-    private static final int MANAGEMENT_PORT = 9190;
+    /** The proxy's management (and metrics) port; the NetworkPolicy generation also needs it. */
+    static final int MANAGEMENT_PORT = 9190;
     private static final String MANAGEMENT_PORT_NAME = "management";
 
     private final String kroxyliciousImage = getOperandImage();
