@@ -504,6 +504,7 @@ class ClientConnectionStateMachineEndToEndTest {
         EndpointBinding endpointBinding = mock(EndpointBinding.class);
         EndpointGateway endpointGateway = mock(EndpointGateway.class);
         when(endpointGateway.virtualCluster()).thenReturn(virtualClusterModel);
+        when(endpointGateway.name()).thenReturn("gateway");
         when(endpointBinding.endpointGateway()).thenReturn(endpointGateway);
         when(endpointBinding.upstreamTarget()).thenReturn(new HostPort(CLUSTER_HOST, CLUSTER_PORT));
         var targetCluster = new TargetCluster(CLUSTER_HOST + ":" + CLUSTER_PORT, Optional.empty());
@@ -516,7 +517,7 @@ class ClientConnectionStateMachineEndToEndTest {
             throw new RuntimeException(e);
         }
         when(virtualClusterModel.getUpstreamClusterForRoute(DIRECT_ROUTE_NAME))
-                .thenReturn(new UpstreamClusterModel(targetCluster, sslContext, TlsCredentialSupplierManager.unconfigured()));
+                .thenReturn(new UpstreamClusterModel(null, targetCluster, sslContext, TlsCredentialSupplierManager.unconfigured()));
         when(virtualClusterModel.getClusterName()).thenReturn("RandomCluster");
         var clientConnectionStateMachine = clientConnectionStateMachine(endpointBinding);
 

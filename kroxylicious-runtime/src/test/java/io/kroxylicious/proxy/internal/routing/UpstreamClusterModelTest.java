@@ -92,7 +92,7 @@ class UpstreamClusterModelTest {
     }
 
     private static UpstreamClusterModel plaintext() {
-        return new UpstreamClusterModel(PLAINTEXT_CLUSTER, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
+        return new UpstreamClusterModel(null, PLAINTEXT_CLUSTER, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
     }
 
     // tls()
@@ -105,7 +105,7 @@ class UpstreamClusterModelTest {
     @Test
     void tlsReturnsTlsConfig() {
         var cluster = new TargetCluster("broker:9092", Optional.of(TLS_NO_CREDENTIAL_SUPPLIER));
-        var model = new UpstreamClusterModel(cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
+        var model = new UpstreamClusterModel(null, cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
         assertThat(model.tls()).contains(TLS_NO_CREDENTIAL_SUPPLIER);
     }
 
@@ -119,7 +119,7 @@ class UpstreamClusterModelTest {
     @Test
     void bootstrapServersListReturnsAllServers() {
         var cluster = new TargetCluster("a:9092,b:9093", Optional.empty());
-        var model = new UpstreamClusterModel(cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
+        var model = new UpstreamClusterModel(null, cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
         assertThat(model.bootstrapServersList()).hasSize(2);
     }
 
@@ -134,7 +134,7 @@ class UpstreamClusterModelTest {
     void bootstrapServerSelectsUsingTheConfiguredStrategy() {
         // Given
         var cluster = new TargetCluster("a:9092,b:9093", Optional.empty(), new RoundRobinBootstrapSelectionStrategy(), null);
-        var model = new UpstreamClusterModel(cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
+        var model = new UpstreamClusterModel(null, cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
 
         // When
         var first = model.bootstrapServer();
@@ -152,7 +152,7 @@ class UpstreamClusterModelTest {
         // Given
         var expected = new HostPort("chosen", 1234);
         BootstrapServerSelector selector = servers -> expected;
-        var model = new UpstreamClusterModel(new TargetCluster("a:9092,b:9093", Optional.empty()), Optional.empty(),
+        var model = new UpstreamClusterModel(null, new TargetCluster("a:9092,b:9093", Optional.empty()), Optional.empty(),
                 TlsCredentialSupplierManager.unconfigured(), selector);
 
         // When
@@ -166,8 +166,8 @@ class UpstreamClusterModelTest {
     void modelsBuiltFromTheSameTargetClusterHaveIndependentSelectionState() {
         // Given
         var cluster = new TargetCluster("a:9092,b:9093", Optional.empty(), new RoundRobinBootstrapSelectionStrategy(), null);
-        var first = UpstreamClusterModel.build(cluster, null);
-        var second = UpstreamClusterModel.build(cluster, null);
+        var first = UpstreamClusterModel.build(null, cluster, null);
+        var second = UpstreamClusterModel.build(null, cluster, null);
         first.bootstrapServer();
 
         // When
@@ -184,7 +184,7 @@ class UpstreamClusterModelTest {
         Optional<SslContext> sslContext = Optional.empty();
 
         // When/Then
-        assertThatThrownBy(() -> new UpstreamClusterModel(PLAINTEXT_CLUSTER, sslContext, tlsManager, null))
+        assertThatThrownBy(() -> new UpstreamClusterModel(null, PLAINTEXT_CLUSTER, sslContext, tlsManager, null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("bootstrapServerSelector");
     }
@@ -199,7 +199,7 @@ class UpstreamClusterModelTest {
     @Test
     void usesDynamicTlsCredentialsReturnsFalseWhenTlsHasNoCredentialSupplier() {
         var cluster = new TargetCluster("broker:9092", Optional.of(TLS_NO_CREDENTIAL_SUPPLIER));
-        var model = new UpstreamClusterModel(cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
+        var model = new UpstreamClusterModel(null, cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
         assertThat(model.usesDynamicTlsCredentials()).isFalse();
     }
 
@@ -208,7 +208,7 @@ class UpstreamClusterModelTest {
         var supplierConfig = new TlsCredentialSupplierConfig("StubSupplierFactory", null);
         var tls = new Tls(null, null, null, null, supplierConfig, null);
         var cluster = new TargetCluster("broker:9092", Optional.of(tls));
-        var model = new UpstreamClusterModel(cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
+        var model = new UpstreamClusterModel(null, cluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured());
         assertThat(model.usesDynamicTlsCredentials()).isTrue();
     }
 
@@ -216,9 +216,21 @@ class UpstreamClusterModelTest {
 
     @Test
     void buildCreatesModelWithSslContextAndUnconfiguredManagerForPlaintextCluster() {
-        var model = UpstreamClusterModel.build(PLAINTEXT_CLUSTER, null);
+        var model = UpstreamClusterModel.build(null, PLAINTEXT_CLUSTER, null);
         assertThat(model.upstreamSslContext()).isEmpty();
         assertThat(model.tlsManager().isConfigured()).isFalse();
+    }
+
+    @Test
+    void buildCarriesClusterName() {
+        var model = UpstreamClusterModel.build("my-cluster", PLAINTEXT_CLUSTER, null);
+        assertThat(model.clusterName()).isEqualTo("my-cluster");
+    }
+
+    @Test
+    void buildAllowsNullClusterName() {
+        var model = UpstreamClusterModel.build(null, PLAINTEXT_CLUSTER, null);
+        assertThat(model.clusterName()).isNull();
     }
 
     @Test
@@ -226,7 +238,7 @@ class UpstreamClusterModelTest {
         var supplierConfig = new TlsCredentialSupplierConfig("StubSupplierFactory", null);
         var cluster = new TargetCluster("broker:9092", Optional.of(new Tls(null, null, null, null, supplierConfig, null)));
 
-        var model = UpstreamClusterModel.build(cluster, stubPfr());
+        var model = UpstreamClusterModel.build(null, cluster, stubPfr());
 
         assertThat(model.tlsManager().isConfigured()).isTrue();
         model.close();
@@ -240,7 +252,7 @@ class UpstreamClusterModelTest {
                 null, null, null, null);
         var cluster = new TargetCluster("bootstrap:9092", Optional.of(downstreamTls));
 
-        assertThatThrownBy(() -> UpstreamClusterModel.build(cluster, null))
+        assertThatThrownBy(() -> UpstreamClusterModel.build(null, cluster, null))
                 .isInstanceOf(IllegalConfigurationException.class)
                 .hasMessageContaining("Cannot apply trust options");
     }
@@ -252,7 +264,7 @@ class UpstreamClusterModelTest {
         var cluster = new TargetCluster("broker:9092", Optional.of(new Tls(null, null, null, null, null, namedGroups)));
 
         // When
-        var model = UpstreamClusterModel.build(cluster, null);
+        var model = UpstreamClusterModel.build(null, cluster, null);
 
         // Then
         assertThat(model.upstreamSslContext()).get().isInstanceOf(KafkaProxyDelegatingSslContext.class);
@@ -283,7 +295,7 @@ class UpstreamClusterModelTest {
             mocked.when(SSLContext::getDefault).thenReturn(sslContext);
 
             // When/Then
-            assertThatThrownBy(() -> UpstreamClusterModel.build(cluster, null))
+            assertThatThrownBy(() -> UpstreamClusterModel.build(null, cluster, null))
                     .isInstanceOf(IllegalConfigurationException.class)
                     .hasMessageContaining("Upstream cluster with bootstrap servers 'broker:9092'")
                     .hasMessageContaining("does not expose its default named groups");
@@ -295,7 +307,7 @@ class UpstreamClusterModelTest {
     @Test
     void closeClosesTheTlsManager() {
         var tlsManager = mock(TlsCredentialSupplierManager.class);
-        var model = new UpstreamClusterModel(PLAINTEXT_CLUSTER, Optional.empty(), tlsManager);
+        var model = new UpstreamClusterModel(null, PLAINTEXT_CLUSTER, Optional.empty(), tlsManager);
         model.close();
         verify(tlsManager).close();
     }

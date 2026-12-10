@@ -43,6 +43,11 @@ Configuration:
         additivity: false
         AppenderRef:
           - ref: STDOUT
+      - name: kroxylicious.proxy.connection
+        level: "${env:KROXYLICIOUS_CONNECTION_LOG_LEVEL:-${env:KROXYLICIOUS_APP_LOG_LEVEL:-INFO}}"
+        additivity: false
+        AppenderRef:
+          - ref: STDOUT
       - name: com.github.benmanes.caffeine.cache.LocalAsyncCache
         level: ERROR
         additivity: false

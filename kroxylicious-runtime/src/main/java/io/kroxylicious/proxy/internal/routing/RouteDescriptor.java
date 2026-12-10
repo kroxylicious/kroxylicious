@@ -19,6 +19,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * @param name the route name
  * @param id numeric identifier used in the virtual node ID mapping formula
  * @param targetCluster the target cluster for this route, or null if targeting a nested router
+ * @param clusterName the name of the {@code clusters:} entry this route targets, or null when the route targets a nested router
  * @param routerName the name of a nested router to forward to, or null if targeting a cluster
  * @param filters per-route filter definitions (may be empty)
  */
@@ -26,6 +27,7 @@ public record RouteDescriptor(
                               String name,
                               int id,
                               @Nullable TargetCluster targetCluster,
+                              @Nullable String clusterName,
                               @Nullable String routerName,
                               List<NamedFilterDefinition> filters) {
 

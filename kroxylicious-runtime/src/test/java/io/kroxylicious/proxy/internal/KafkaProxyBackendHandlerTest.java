@@ -8,7 +8,9 @@ package io.kroxylicious.proxy.internal;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLHandshakeException;
+import javax.net.ssl.SSLSession;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +23,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPipeline;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SslHandler;
@@ -58,7 +61,7 @@ class KafkaProxyBackendHandlerTest {
         kafkaProxyBackendHandler.channelActive(outboundContext);
 
         // Then
-        verify(serverConnectionStateMachine).onServerActive();
+        verify(serverConnectionStateMachine).onServerActive(null);
     }
 
     @Test
@@ -77,12 +80,35 @@ class KafkaProxyBackendHandlerTest {
     void shouldNotifyServerActiveOnTlsNegotiated() throws Exception {
         // Given
         var serverCtx = mock(ChannelHandlerContext.class);
+        var pipeline = mock(ChannelPipeline.class);
+        var sslHandler = mock(SslHandler.class);
+        var sslEngine = mock(SSLEngine.class);
+        var sslSession = mock(SSLSession.class);
+        when(serverCtx.pipeline()).thenReturn(pipeline);
+        when(pipeline.get(SslHandler.class)).thenReturn(sslHandler);
+        when(sslHandler.engine()).thenReturn(sslEngine);
+        when(sslEngine.getSession()).thenReturn(sslSession);
 
         // When
         kafkaProxyBackendHandler.userEventTriggered(serverCtx, SslHandshakeCompletionEvent.SUCCESS);
 
         // Then
-        verify(serverConnectionStateMachine).onServerActive();
+        verify(serverConnectionStateMachine).onServerActive(sslSession);
+    }
+
+    @Test
+    void shouldNotifyServerActiveWithNullSessionWhenNoSslHandlerPresent() throws Exception {
+        // Given
+        var serverCtx = mock(ChannelHandlerContext.class);
+        var pipeline = mock(ChannelPipeline.class);
+        when(serverCtx.pipeline()).thenReturn(pipeline);
+        when(pipeline.get(SslHandler.class)).thenReturn(null);
+
+        // When
+        kafkaProxyBackendHandler.userEventTriggered(serverCtx, SslHandshakeCompletionEvent.SUCCESS);
+
+        // Then
+        verify(serverConnectionStateMachine).onServerActive(null);
     }
 
     @Test

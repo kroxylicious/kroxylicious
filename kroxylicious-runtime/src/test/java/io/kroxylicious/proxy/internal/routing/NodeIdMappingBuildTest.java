@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class NodeIdMappingBuildTest {
 
     private static RouteDescriptor clusterRoute(String name, int id) {
-        return new RouteDescriptor(name, id, new TargetCluster("broker:9092", Optional.empty()), null, List.of());
+        return new RouteDescriptor(name, id, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of());
     }
 
     @Test
