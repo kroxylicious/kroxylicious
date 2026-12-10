@@ -8,6 +8,13 @@
 Configuration:
   status: WARN
   name: Integration Tests
+  # logsquelcher replays events that a backend logger level would reject with this marker
+  # (see @EffectiveLogLevel); log4j2 runs configuration-level filters before the logger-level
+  # check, so the backend must ACCEPT it or those events are dropped on replay.
+  MarkerFilter:
+    marker: LOGSQUELCHER_EFFECTIVE_LOG_LEVEL
+    onMatch: ACCEPT
+    onMismatch: NEUTRAL
   Appenders:
     Console:
         name: Console
