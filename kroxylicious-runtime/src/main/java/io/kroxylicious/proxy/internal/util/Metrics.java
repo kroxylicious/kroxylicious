@@ -257,7 +257,9 @@ public class Metrics {
      */
     public static MeterProvider<Counter> clientToProxyConnectionCounter(String clusterName, @Nullable Integer nodeId) {
         return buildCounterMeterProvider(CLIENT_TO_PROXY_CONNECTION_BASE_METER_NAME,
-                "Count of the number of times a connection is accepted from the clients.", clusterName,
+                "Deprecated: use kroxylicious_client_to_proxy_opened_connections_total instead. "
+                        + "Count of the number of times a connection is accepted from the clients.",
+                clusterName,
                 nodeId);
     }
 
@@ -301,7 +303,8 @@ public class Metrics {
      */
     public static MeterProvider<Counter> proxyToServerConnectionCounter(String clusterName, @Nullable Integer nodeId) {
         return buildCounterMeterProvider(PROXY_TO_SERVER_CONNECTION_BASE_METER_NAME,
-                "Count of the number of times a connection is made to the server from the proxy.",
+                "Deprecated: use kroxylicious_proxy_to_server_opened_connections_total instead. "
+                        + "Count of the number of times a connection is made to the server from the proxy.",
                 clusterName,
                 nodeId);
     }
