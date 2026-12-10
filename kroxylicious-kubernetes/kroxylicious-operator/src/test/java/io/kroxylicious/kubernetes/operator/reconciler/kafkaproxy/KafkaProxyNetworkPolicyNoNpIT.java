@@ -85,9 +85,10 @@ class KafkaProxyNetworkPolicyNoNpIT {
         CreatedResources created = createResources(suffix);
 
         // Then
+        // The network-policy dependent resource runs in the same workflow as the deployment, so
+        // once the deployment is ready the proxy's policies cannot appear later; assert directly.
         assertDeploymentBecomesReady(created.proxy());
-        AWAIT.alias("no policies generated").untilAsserted(
-                () -> assertThat(clusterUser.resources(NetworkPolicy.class).list().getItems()).isEmpty());
+        assertThat(clusterUser.resources(NetworkPolicy.class).list().getItems()).isEmpty();
     }
 
     @Test

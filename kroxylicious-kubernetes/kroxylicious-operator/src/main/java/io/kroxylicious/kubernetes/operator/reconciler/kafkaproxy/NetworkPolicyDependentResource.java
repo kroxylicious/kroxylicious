@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -233,13 +234,11 @@ public class NetworkPolicyDependentResource
                     // An invalid entry falls back to the default rather than generating a
                     // policy from rules which failed validation.
 
-                    boolean allow = defaultAllows(policy, kpnpAbsent, true);
-                    NetworkPolicyConstants.PolicyOrigin origin = origin(allow);
-                    List<NetworkPolicyIngressRule> rules = allow
-                            ? NetworkPolicyFactory.allowAllIngressRules(ports)
-                            : List.of();
+                    PolicyRules<NetworkPolicyIngressRule> resolved = resolveRules(policy, kpnpAbsent, true,
+                            () -> NetworkPolicyFactory.allowAllIngressRules(ports));
                     result.add(new PlannedNetworkPolicy("KafkaProxyIngress", ResourcesUtil.name(ingress),
-                            NetworkPolicyFactory.ingressPolicy(primary, NetworkPolicyNaming.ingressPolicyName(ingress), primary, origin, inputHash, rules)));
+                            NetworkPolicyFactory.ingressPolicy(primary, NetworkPolicyNaming.ingressPolicyName(ingress), primary, resolved.origin(), inputHash,
+                                    resolved.rules())));
                 });
     }
 
@@ -259,15 +258,12 @@ public class NetworkPolicyDependentResource
                         return;
                     }
 
-                    boolean allow = defaultAllows(policy, kpnpAbsent, false);
-                    NetworkPolicyConstants.PolicyOrigin origin = origin(allow);
-                    List<NetworkPolicyEgressRule> rules = allow
-                            ? NetworkPolicyFactory.allowAllTcpEgressRules()
-                            : List.of();
+                    PolicyRules<NetworkPolicyEgressRule> resolved = resolveRules(policy, kpnpAbsent, false,
+                            NetworkPolicyFactory::allowAllTcpEgressRules);
                     result.add(new PlannedNetworkPolicy("KafkaService", ResourcesUtil.name(service),
                             NetworkPolicyFactory.egressPolicy(primary,
                                     NetworkPolicyNaming.serviceEgressPolicyName(ResourcesUtil.name(primary), ResourcesUtil.name(service)),
-                                    primary, origin, inputHash, rules)));
+                                    primary, resolved.origin(), inputHash, resolved.rules())));
                 });
     }
 
@@ -291,22 +287,18 @@ public class NetworkPolicyDependentResource
                     // matching default: spec.defaultIngress for ingress and spec.defaultEgress for
                     // egress. Both are derived from the same KPNP, so a gap in the filter's entry
                     // never affects other targets.
-                    boolean allowIngress = defaultAllows(policy, kpnpAbsent, true);
-                    boolean allowEgress = defaultAllows(policy, kpnpAbsent, false);
-                    List<NetworkPolicyIngressRule> ingressRules = allowIngress
-                            ? NetworkPolicyFactory.allowAllIngressRules()
-                            : List.of();
-                    List<NetworkPolicyEgressRule> egressRules = allowEgress
-                            ? NetworkPolicyFactory.allowAllEgressRules()
-                            : List.of();
+                    PolicyRules<NetworkPolicyIngressRule> ingressRules = resolveRules(policy, kpnpAbsent, true,
+                            NetworkPolicyFactory::allowAllIngressRules);
+                    PolicyRules<NetworkPolicyEgressRule> egressRules = resolveRules(policy, kpnpAbsent, false,
+                            NetworkPolicyFactory::allowAllEgressRules);
                     result.add(new PlannedNetworkPolicy("KafkaProtocolFilter", ResourcesUtil.name(filter),
                             NetworkPolicyFactory.ingressPolicy(primary,
                                     NetworkPolicyNaming.filterIngressPolicyName(ResourcesUtil.name(primary), ResourcesUtil.name(filter)),
-                                    primary, origin(allowIngress), inputHash, ingressRules)));
+                                    primary, ingressRules.origin(), inputHash, ingressRules.rules())));
                     result.add(new PlannedNetworkPolicy("KafkaProtocolFilter", ResourcesUtil.name(filter),
                             NetworkPolicyFactory.egressPolicy(primary,
                                     NetworkPolicyNaming.filterEgressPolicyName(ResourcesUtil.name(primary), ResourcesUtil.name(filter)),
-                                    primary, origin(allowEgress), inputHash, egressRules)));
+                                    primary, egressRules.origin(), inputHash, egressRules.rules())));
                 });
     }
 
@@ -354,6 +346,22 @@ public class NetworkPolicyDependentResource
 
     private static NetworkPolicyConstants.PolicyOrigin origin(boolean allow) {
         return allow ? NetworkPolicyConstants.PolicyOrigin.DEFAULT_ALLOW_ALL : NetworkPolicyConstants.PolicyOrigin.DEFAULT_DENY_ALL;
+    }
+
+    /** Fallback rules together with the {@link NetworkPolicyConstants.PolicyOrigin} that produced them. */
+    private record PolicyRules<T>(NetworkPolicyConstants.PolicyOrigin origin, List<T> rules) {}
+
+    /**
+     * Resolves the fallback (non-declared) rules for a target: the allow flag is derived from the
+     * policy defaults or the configured absent-policy, the origin from that flag, and the rules are
+     * either the supplied allow rules or empty (deny).
+     */
+    private static <T> PolicyRules<T> resolveRules(Optional<KafkaProxyNetworkPolicy> policy,
+                                                   KpnpAbsencePolicy kpnpAbsent,
+                                                   boolean ingress,
+                                                   Supplier<List<T>> allowRulesFactory) {
+        boolean allow = defaultAllows(policy, kpnpAbsent, ingress);
+        return new PolicyRules<>(origin(allow), allow ? allowRulesFactory.get() : List.of());
     }
 
     private static List<NetworkPolicyIngressRule> metricsIngressRules(KafkaProxyNetworkPolicy policy) {
