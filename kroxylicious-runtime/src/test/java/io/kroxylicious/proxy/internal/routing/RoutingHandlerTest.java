@@ -566,7 +566,6 @@ class RoutingHandlerTest {
     @Test
     void topLevel_shouldHandleRouterCompletionOnEventLoopWhenRouterCompletesOffEventLoop() throws Exception {
         // Given
-        var completionThread = captureRoutedRequestCompleteThread();
         var pendingFuture = routeOnEventLoop(topLevelHandlerWithRoute(DEFAULT_ROUTE), produceFrame(CORRELATION_ID));
 
         // When
@@ -574,7 +573,6 @@ class RoutingHandlerTest {
 
         // Then
         assertClientChannelUsedOnlyOnEventLoop();
-        assertHandledOnEventLoop(completionThread.get());
         assertThat(writtenCorrelationIds).containsExactly(CORRELATION_ID);
     }
 
@@ -596,13 +594,12 @@ class RoutingHandlerTest {
     @Test
     void topLevel_shouldHandleRouterCompletionInlineWhenRouterCompletesOnEventLoop() throws Exception {
         // Given
-        var completionThread = captureRoutedRequestCompleteThread();
         var pendingFuture = routeOnEventLoop(topLevelHandlerWithRoute(DEFAULT_ROUTE), produceFrame(CORRELATION_ID));
 
         // When
         var handledBeforeCompleteReturned = eventLoop.submit(() -> {
             pendingFuture.complete(produceResponse());
-            return completionThread.get() != null;
+            return !clientChannelCallThreads.isEmpty() && clientChannelCallThreads.stream().allMatch(eventLoop::inEventLoop);
         }).get(5, TimeUnit.SECONDS);
 
         // Then
@@ -614,15 +611,15 @@ class RoutingHandlerTest {
     @Test
     void topLevel_shouldHandleOobRouterCompletionOnEventLoopWhenRouterCompletesOffEventLoop() throws Exception {
         // Given
-        var completionThread = captureRoutedRequestCompleteThread();
         var promise = new CompletableFuture<ProduceResponseData>();
+        var completionThread = promise.handle((response, error) -> Thread.currentThread());
         var routerFuture = routeOnEventLoop(topLevelHandlerWithRoute(DEFAULT_ROUTE), oobProduceFrame(CORRELATION_ID, promise, DEFAULT_ROUTE));
 
         // When
         completeOffEventLoop(() -> routerFuture.complete(oobErrorResponse()));
 
         // Then
-        assertHandledOnEventLoop(completionThread.get());
+        assertHandledOnEventLoop(completionThread.get(5, TimeUnit.SECONDS));
         assertThat(promise).failsWithin(Duration.ofSeconds(5))
                 .withThrowableOfType(ExecutionException.class)
                 .withMessageContaining("oob-error");
@@ -936,6 +933,66 @@ class RoutingHandlerTest {
         channel.runPendingTasks();
 
         // Then
+        verify(ccsm).onRoutedRequestComplete();
+    }
+
+    @Test
+    void topLevel_shouldNotCallOnRoutedRequestCompleteWhenRespondWithWritesResponse() {
+        // Given
+        when(router.onRequest(any(), anyShort(), any(), any(), any()))
+                .thenReturn(CompletableFuture.completedFuture(
+                        new RouterResponseImpl.RespondWith(null, new ProduceResponseData(), false)));
+        var handler = topLevelHandlerWithRoute(DEFAULT_ROUTE);
+        channel = new EmbeddedChannel(handler);
+
+        // When
+        channel.writeInbound(produceFrame(CORRELATION_ID));
+        channel.runPendingTasks();
+
+        // Then: response exits via channel outbound where onBeforeClientResponse decrements the count
+        assertThat((Object) channel.readOutbound()).isNotNull();
+        verify(ccsm, never()).onRoutedRequestComplete();
+    }
+
+    @Test
+    void topLevel_shouldNotCallOnRoutedRequestCompleteWhenRespondWithErrorWritesResponse() {
+        // Given: Produce with acks=1 expects an error response frame back to the client
+        var reqHeader = new RequestHeaderData().setCorrelationId(CORRELATION_ID).setRequestApiKey(ApiKeys.PRODUCE.id);
+        var reqBody = new ProduceRequestData().setAcks((short) 1);
+        var frame = new DecodedRequestFrame<>(ApiKeys.PRODUCE.latestVersion(), CORRELATION_ID, false, reqHeader, reqBody);
+        when(router.onRequest(any(), anyShort(), any(), any(), any()))
+                .thenReturn(CompletableFuture.completedFuture(
+                        new RouterResponseImpl.RespondWithError(reqHeader, reqBody, Errors.UNKNOWN_SERVER_ERROR, "boom", false)));
+        var handler = topLevelHandlerWithRoute(DEFAULT_ROUTE);
+        channel = new EmbeddedChannel(handler);
+
+        // When
+        channel.writeInbound(frame);
+        channel.runPendingTasks();
+
+        // Then
+        assertThat((Object) channel.readOutbound()).isNotNull();
+        verify(ccsm, never()).onRoutedRequestComplete();
+    }
+
+    @Test
+    void topLevel_shouldCallOnRoutedRequestCompleteWhenRespondWithErrorHasNoResponse() {
+        // Given: Produce with acks=0 produces no response frame (errorResponse == null)
+        var reqHeader = new RequestHeaderData().setCorrelationId(CORRELATION_ID).setRequestApiKey(ApiKeys.PRODUCE.id);
+        var reqBody = new ProduceRequestData().setAcks((short) 0);
+        var frame = new DecodedRequestFrame<>(ApiKeys.PRODUCE.latestVersion(), CORRELATION_ID, false, reqHeader, reqBody);
+        when(router.onRequest(any(), anyShort(), any(), any(), any()))
+                .thenReturn(CompletableFuture.completedFuture(
+                        new RouterResponseImpl.RespondWithError(reqHeader, reqBody, Errors.UNKNOWN_SERVER_ERROR, "boom", false)));
+        var handler = topLevelHandlerWithRoute(DEFAULT_ROUTE);
+        channel = new EmbeddedChannel(handler);
+
+        // When
+        channel.writeInbound(frame);
+        channel.runPendingTasks();
+
+        // Then: no frame is written to the client, so RoutingHandler must notify completion directly
+        assertThat((Object) channel.readOutbound()).isNull();
         verify(ccsm).onRoutedRequestComplete();
     }
 
