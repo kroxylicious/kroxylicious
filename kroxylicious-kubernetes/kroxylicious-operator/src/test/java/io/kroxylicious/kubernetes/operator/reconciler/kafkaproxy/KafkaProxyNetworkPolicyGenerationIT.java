@@ -8,6 +8,7 @@ package io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -21,8 +22,11 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyIngressRuleBuilder;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeerBuilder;
 import io.fabric8.kubernetes.client.readiness.Readiness;
 
+import io.kroxylicious.kubernetes.api.common.Condition;
+import io.kroxylicious.kubernetes.api.common.ConditionBuilder;
 import io.kroxylicious.kubernetes.api.common.FilterRefBuilder;
 import io.kroxylicious.kubernetes.api.common.IngressRefBuilder;
 import io.kroxylicious.kubernetes.api.common.Protocol;
@@ -139,6 +143,39 @@ class KafkaProxyNetworkPolicyGenerationIT {
         AWAIT.alias("filter egress policy").untilAsserted(() -> assertPolicy(created.proxy(),
                 "kafkaprotocolfilter-egress." + name(created.proxy()) + "." + name(created.filter()), "default-allow-all",
                 policy -> assertThat(policy.getSpec().getPolicyTypes()).containsExactly("Egress")));
+    }
+
+    @Test
+    void shouldGenerateDeclaredClusterIpPolicyWithModelPorts() {
+        // Given
+        String suffix = uniqueSuffix();
+        CreatedResources created = createResources(suffix);
+        KafkaProxyNetworkPolicy policy = new KafkaProxyNetworkPolicyBuilder(networkPolicy("policy-" + suffix, created.proxy(),
+                KafkaProxyNetworkPolicySpec.DefaultIngress.DENYALL, KafkaProxyNetworkPolicySpec.DefaultEgress.DENYALL, false))
+                .editSpec()
+                .addNewKafkaProxyIngress()
+                .withNewIngressRef().withName(name(created.ingress())).endIngressRef()
+                .withAllowIngressFrom(List.of(new NetworkPolicyPeerBuilder()
+                        .withNewNamespaceSelector().withMatchLabels(Map.of("kubernetes.io/metadata.name", "clients")).endNamespaceSelector()
+                        .build()))
+                .endKafkaProxyIngress()
+                .endSpec()
+                .build();
+
+        // When
+        clusterUser.create(policy);
+
+        // Then - the declared rules and the operator-computed ports are used, and the ingress owns the policy
+        String policyName = "kafkaproxyingress-ingress." + name(created.ingress());
+        AWAIT.alias("declared clusterIP policy").untilAsserted(() -> assertPolicyOwnedBy(created.proxy(), policyName,
+                "user-specified", "KafkaProxyIngress", name(created.ingress()), generated -> {
+                    assertThat(generated.getSpec().getIngress()).singleElement().satisfies(rule -> {
+                        assertThat(rule.getFrom()).singleElement().satisfies(peer -> assertThat(peer.getNamespaceSelector().getMatchLabels())
+                                .containsEntry("kubernetes.io/metadata.name", "clients"));
+                        assertThat(rule.getPorts()).isNotEmpty()
+                                .allSatisfy(port -> assertThat(port.getProtocol()).isEqualTo("TCP"));
+                    });
+                }));
     }
 
     @Test
@@ -277,6 +314,11 @@ class KafkaProxyNetworkPolicyGenerationIT {
     }
 
     private void assertPolicy(KafkaProxy proxy, String policyName, String expectedOrigin, Consumer<NetworkPolicy> assertions) {
+        assertPolicyOwnedBy(proxy, policyName, expectedOrigin, "KafkaProxy", name(proxy), assertions);
+    }
+
+    private void assertPolicyOwnedBy(KafkaProxy proxy, String policyName, String expectedOrigin, String ownerKind, String ownerName,
+                                     Consumer<NetworkPolicy> assertions) {
         NetworkPolicy policy = clusterUser.get(NetworkPolicy.class, policyName);
         assertThat(policy).describedAs("NetworkPolicy " + policyName).isNotNull();
         assertThat(policy.getMetadata().getLabels())
@@ -284,8 +326,8 @@ class KafkaProxyNetworkPolicyGenerationIT {
                 .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, expectedOrigin);
         assertThat(policy.getMetadata().getAnnotations()).containsKey(Annotations.NETWORK_POLICY_INPUT_HASH_ANNOTATION_KEY);
         assertThat(policy.getMetadata().getOwnerReferences()).singleElement().satisfies(owner -> {
-            assertThat(owner.getKind()).isEqualTo("KafkaProxy");
-            assertThat(owner.getName()).isEqualTo(name(proxy));
+            assertThat(owner.getKind()).isEqualTo(ownerKind);
+            assertThat(owner.getName()).isEqualTo(ownerName);
             assertThat(owner.getUid()).isNotBlank();
         });
         assertThat(policy.getSpec().getPodSelector().getMatchLabels())
@@ -347,7 +389,17 @@ class KafkaProxyNetworkPolicyGenerationIT {
     private void updateStatus(KafkaProxyIngress ingress) {
         var externalOperator = operator.externalOperator();
         externalOperator.updateStatus(KafkaProxyIngress.class, name(ingress), fresh -> {
-            fresh.setStatus(new KafkaProxyIngressStatusBuilder().withObservedGeneration(generation(fresh)).build());
+            fresh.setStatus(new KafkaProxyIngressStatusBuilder()
+                    .withObservedGeneration(generation(fresh))
+                    .withConditions(new ConditionBuilder()
+                            .withType(Condition.Type.ResolvedRefs)
+                            .withStatus(Condition.Status.TRUE)
+                            .withObservedGeneration(generation(fresh))
+                            .withReason("ResolvedRefs")
+                            .withMessage("")
+                            .withLastTransitionTime(Instant.now())
+                            .build())
+                    .build());
             return fresh;
         });
     }

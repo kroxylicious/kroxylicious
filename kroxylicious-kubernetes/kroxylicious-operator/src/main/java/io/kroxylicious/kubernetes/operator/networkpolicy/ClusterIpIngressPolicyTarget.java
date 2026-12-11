@@ -9,6 +9,8 @@ package io.kroxylicious.kubernetes.operator.networkpolicy;
 import java.util.List;
 import java.util.Optional;
 
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyIngressRule;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyIngressRuleBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeer;
 
 import io.kroxylicious.kubernetes.api.common.Condition;
@@ -44,10 +46,24 @@ public record ClusterIpIngressPolicyTarget(KafkaProxyIngress ingress)
     @Override
     public Optional<ReasonMessage> validateAccepted(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy) {
         List<NetworkPolicyPeer> peers = PolicyTargets.declaredPeers(kafkaProxyNetworkPolicy, ingress);
-        if (PolicyTargets.hasIpBlockPeer(peers)) {
+        if (PolicyTargets.hasIpBlockPeer(peers) || PolicyTargets.hasPeerWithoutSelectors(peers)) {
             return Optional.of(new ReasonMessage(Condition.REASON_INVALID,
                     "A KafkaProxyNetworkPolicy targeting a KafkaProxyIngress with spec.clusterIP can only have rules using podSelector and/or namespaceSelector."));
         }
         return Optional.empty();
+    }
+
+    @Override
+    public Optional<List<NetworkPolicyIngressRule>> ingressRules(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy, List<Integer> ports) {
+        List<NetworkPolicyPeer> peers = PolicyTargets.declaredPeers(kafkaProxyNetworkPolicy, ingress);
+        if (peers.isEmpty()) {
+            // An empty list denies ingress: emit no rules at all. Emitting a rule without
+            // `from` would mean "from anywhere", which is the opposite of what was declared.
+            return Optional.of(List.of());
+        }
+        return Optional.of(List.of(new NetworkPolicyIngressRuleBuilder()
+                .withFrom(peers)
+                .withPorts(NetworkPolicyFactory.tcpPorts(ports))
+                .build()));
     }
 }

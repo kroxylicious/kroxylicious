@@ -47,6 +47,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaService;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaServiceBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaClusterBuilder;
+import io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxyingressspec.loadbalancer.Service;
 import io.kroxylicious.kubernetes.operator.Annotations;
 import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
@@ -369,28 +370,101 @@ class NetworkPolicyDependentResourceTest {
     }
 
     @Test
-    void shouldNotGenerateForTargetsWithAValidDeclaredEntry() {
+    void shouldGenerateDeclaredClusterIpPolicyWithPeerAndModelPorts() {
         // Given
         KafkaProxyIngress ingress = clusterIpIngress("my-ingress", true);
         ClusterResolutionResult cluster = resolvedCluster(virtualKafkaCluster("cluster-a"), kafkaService("my-service"), List.of());
-        KafkaProxyNetworkPolicy policy = new KafkaProxyNetworkPolicyBuilder(networkPolicyWithProxyRules(false, List.of()))
-                .editSpec()
-                .withDefaultIngress(KafkaProxyNetworkPolicySpec.DefaultIngress.ALLOWALL)
-                .withDefaultEgress(KafkaProxyNetworkPolicySpec.DefaultEgress.ALLOWALL)
-                .addNewKafkaProxyIngress()
-                .withNewIngressRef().withName("my-ingress").endIngressRef()
-                .withAllowIngressFrom(List.of())
-                .endKafkaProxyIngress()
-                .endSpec()
-                .build();
+        KafkaProxyNetworkPolicy policy = policyWithIngressEntry(ingress, List.of(new NetworkPolicyPeerBuilder()
+                .withNewNamespaceSelector().withMatchLabels(Map.of("kubernetes.io/metadata.name", "clients")).endNamespaceSelector()
+                .build()));
         initContext(KpnpAbsencePolicy.NO_NP, policy, modelWith(List.of(cluster), List.of(ingressModel(ingress, 9094))));
 
         // When
         Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
 
-        // Then - the declared entry's rules are not generated until the per-mechanism PRs land;
-        // a valid entry generates nothing rather than rules the user did not declare.
-        assertThat(desired).doesNotContainKey("kafkaproxyingress-ingress.my-ingress");
+        // Then
+        NetworkPolicy generated = desired.get("kafkaproxyingress-ingress.my-ingress");
+        assertThat(generated).isNotNull();
+        assertThat(generated.getMetadata().getLabels())
+                .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, "user-specified");
+        assertThat(generated.getMetadata().getOwnerReferences()).singleElement().satisfies(owner -> {
+            assertThat(owner.getKind()).isEqualTo("KafkaProxyIngress");
+            assertThat(owner.getName()).isEqualTo("my-ingress");
+        });
+        assertThat(generated.getSpec().getIngress()).singleElement().satisfies(rule -> {
+            assertThat(rule.getFrom()).singleElement().satisfies(peer -> assertThat(peer.getNamespaceSelector().getMatchLabels())
+                    .containsEntry("kubernetes.io/metadata.name", "clients"));
+            assertThat(rule.getPorts()).singleElement().satisfies(port -> {
+                assertThat(port.getProtocol()).isEqualTo("TCP");
+                assertThat(port.getPort().getIntVal()).isEqualTo(9094);
+            });
+        });
+    }
+
+    @Test
+    void shouldDenyIngressForADeclaredEntryWithAnEmptyPeerList() {
+        // Given - the declared default would allow, so falling back would be visible
+        KafkaProxyIngress ingress = clusterIpIngress("my-ingress", true);
+        ClusterResolutionResult cluster = resolvedCluster(virtualKafkaCluster("cluster-a"), kafkaService("my-service"), List.of());
+        KafkaProxyNetworkPolicy policy = policyWithIngressEntry(ingress, List.of(), KafkaProxyNetworkPolicySpec.DefaultIngress.ALLOWALL);
+        initContext(KpnpAbsencePolicy.NO_NP, policy, modelWith(List.of(cluster), List.of(ingressModel(ingress, 9094))));
+
+        // When
+        Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
+
+        // Then - an empty list denies rather than generating a rule with no `from`
+        NetworkPolicy generated = desired.get("kafkaproxyingress-ingress.my-ingress");
+        assertThat(generated).isNotNull();
+        assertThat(generated.getSpec().getIngress()).isEmpty();
+        assertThat(generated.getMetadata().getLabels())
+                .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, "user-specified");
+    }
+
+    @Test
+    void shouldGenerateDeclaredLoadBalancerPolicyFromIpBlocks() {
+        // Given
+        KafkaProxyIngress ingress = loadBalancerIngress("my-ingress", true, Service.ExternalTrafficPolicy.LOCAL);
+        ClusterResolutionResult cluster = resolvedCluster(virtualKafkaCluster("cluster-a"), kafkaService("my-service"), List.of());
+        KafkaProxyNetworkPolicy policy = policyWithIngressEntry(ingress, List.of(new NetworkPolicyPeerBuilder()
+                .withNewIpBlock().withCidr("203.0.113.0/24").endIpBlock()
+                .build()));
+        initContext(KpnpAbsencePolicy.NO_NP, policy, modelWith(List.of(cluster), List.of(ingressModel(ingress, 9291))));
+
+        // When
+        Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
+
+        // Then
+        NetworkPolicy generated = desired.get("kafkaproxyingress-ingress.my-ingress");
+        assertThat(generated).isNotNull();
+        assertThat(generated.getMetadata().getOwnerReferences()).singleElement().satisfies(owner -> {
+            assertThat(owner.getKind()).isEqualTo("KafkaProxyIngress");
+            assertThat(owner.getName()).isEqualTo("my-ingress");
+        });
+        assertThat(generated.getSpec().getIngress()).singleElement().satisfies(rule -> {
+            assertThat(rule.getFrom()).singleElement().satisfies(peer -> assertThat(peer.getIpBlock().getCidr()).isEqualTo("203.0.113.0/24"));
+            assertThat(rule.getPorts()).singleElement().satisfies(port -> assertThat(port.getPort().getIntVal()).isEqualTo(9291));
+        });
+    }
+
+    @Test
+    void shouldFallBackForADeclaredLoadBalancerEntryWithIpBlockExcept() {
+        // Given
+        KafkaProxyIngress ingress = loadBalancerIngress("my-ingress", true, Service.ExternalTrafficPolicy.LOCAL);
+        ClusterResolutionResult cluster = resolvedCluster(virtualKafkaCluster("cluster-a"), kafkaService("my-service"), List.of());
+        KafkaProxyNetworkPolicy policy = policyWithIngressEntry(ingress, List.of(new NetworkPolicyPeerBuilder()
+                .withNewIpBlock().withCidr("203.0.113.0/24").withExcept(List.of("203.0.113.128/25")).endIpBlock()
+                .build()));
+        initContext(KpnpAbsencePolicy.NO_NP, policy, modelWith(List.of(cluster), List.of(ingressModel(ingress, 9291))));
+
+        // When
+        Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
+
+        // Then - the invalid entry does not generate its rules; the declared default applies
+        NetworkPolicy generated = desired.get("kafkaproxyingress-ingress.my-ingress");
+        assertThat(generated).isNotNull();
+        assertThat(generated.getSpec().getIngress()).isEmpty();
+        assertThat(generated.getMetadata().getLabels())
+                .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, "default-deny-all");
     }
 
     @Test
@@ -631,6 +705,51 @@ class NetworkPolicyDependentResourceTest {
                 .withNewMetadata().withName(name).withUid(name + "-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
                 .withNewSpec().withType("com.example.Filter").endSpec()
                 .build();
+    }
+
+    private static KafkaProxyNetworkPolicy policyWithIngressEntry(KafkaProxyIngress ingress,
+                                                                  List<io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeer> peers) {
+        return policyWithIngressEntry(ingress, peers, KafkaProxyNetworkPolicySpec.DefaultIngress.DENYALL);
+    }
+
+    private static KafkaProxyNetworkPolicy policyWithIngressEntry(KafkaProxyIngress ingress,
+                                                                  List<io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeer> peers,
+                                                                  KafkaProxyNetworkPolicySpec.DefaultIngress defaultIngress) {
+        return new KafkaProxyNetworkPolicyBuilder(networkPolicyWithProxyRules(false, List.of()))
+                .editSpec()
+                .withDefaultIngress(defaultIngress)
+                .withDefaultEgress(KafkaProxyNetworkPolicySpec.DefaultEgress.DENYALL)
+                .addNewKafkaProxyIngress()
+                .withNewIngressRef().withName(ResourcesUtil.name(ingress)).endIngressRef()
+                .withAllowIngressFrom(peers)
+                .endKafkaProxyIngress()
+                .endSpec()
+                .build();
+    }
+
+    private static KafkaProxyIngress loadBalancerIngress(String name, boolean resolvedRefs, Service.ExternalTrafficPolicy externalTrafficPolicy) {
+        KafkaProxyIngressBuilder builder = new KafkaProxyIngressBuilder()
+                .withNewMetadata().withName(name).withUid(name + "-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
+                .withNewSpec()
+                .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
+                .withNewLoadBalancer()
+                .withBootstrapAddress("bootstrap.example.com")
+                .withAdvertisedBrokerAddressPattern("broker-$(nodeId).example.com")
+                .withNewService().withExternalTrafficPolicy(externalTrafficPolicy).endService()
+                .endLoadBalancer()
+                .endSpec();
+        List<Condition> conditions = new ArrayList<>();
+        if (resolvedRefs) {
+            conditions.add(new ConditionBuilder()
+                    .withType(Condition.Type.ResolvedRefs)
+                    .withStatus(Condition.Status.TRUE)
+                    .withLastTransitionTime(java.time.Instant.parse("2026-01-01T00:00:00Z"))
+                    .withObservedGeneration(1L)
+                    .withReason("Test")
+                    .withMessage("")
+                    .build());
+        }
+        return builder.withNewStatus().withConditions(conditions).endStatus().build();
     }
 
     private static KafkaProxyIngress clusterIpIngress(String name, boolean resolvedRefs) {
