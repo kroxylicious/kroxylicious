@@ -43,6 +43,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
@@ -156,6 +157,23 @@ class TcpClusterIPClusterIngressNetworkingModelTest {
             NamedRange expectedRange = new NamedRange(rangeName, rangeStart, rangeEnd);
             assertThat(portIdentifiesNode.getNodeIdRanges()).containsExactly(expectedRange);
         });
+    }
+
+    // the VirtualKafkaCluster CRD limits the cluster name plus ingress name to 51 characters
+    @Test
+    void acceptsLongestValidClusterAndIngressNames() {
+        // given
+        String longClusterName = "c".repeat(30);
+        String longIngressName = "i".repeat(21);
+        KafkaProxyIngress ingress = new KafkaProxyIngressBuilder(INGRESS).editMetadata().withName(longIngressName).endMetadata().build();
+        VirtualKafkaCluster cluster = new VirtualKafkaClusterBuilder(VIRTUAL_KAFKA_CLUSTER)
+                .editMetadata().withName(longClusterName).endMetadata()
+                .editSpec().editFirstIngress().editIngressRef().withName(longIngressName).endIngressRef().endIngress().endSpec()
+                .build();
+        var model = new TcpClusterIPClusterIngressNetworkingModel(PROXY, cluster, ingress, List.of(NODE_ID_RANGE), 1, 4);
+
+        // when / then
+        assertThatCode(() -> KafkaProxyReconciler.buildVirtualClusterGateway(model)).doesNotThrowAnyException();
     }
 
     @Test

@@ -24,6 +24,18 @@ The gateway uses SNI (Server Name Indication) to identify the target broker for 
 
 IMPORTANT: You must make sure that the gateway's bootstrap address and generated broker addresses are resolvable and routable by the Kafka Client. You must also make sure firewall rules permit traffic to required port numbers.
 
+When the proxy loads its configuration, it checks that the bootstrap address and the generated broker addresses of each gateway are valid hostnames (RFC 1123), IPv4 addresses, or IPv6 addresses enclosed in square brackets.
+Each hostname label must be 1 to 63 letters, digits, or hyphens, and must not start or end with a hyphen.
+The whole hostname must be at most 253 characters.
+Underscores and a trailing dot are not allowed.
+
+For SNI Host Identifies Node, the broker address pattern must produce hostnames, not IP addresses.
+Because node IDs are not known until the proxy connects to the cluster, the pattern is checked with node ID `0`, so leave room in each label for longer node IDs.
+
+For SNI Host Identifies Node, if an address is not valid, the proxy reports an error that names the setting and the value that produced the address, and the configuration is rejected.
+For Port Identifies Node, the proxy logs a warning instead.
+A future release will reject these addresses for Port Identifies Node too.
+
 For information about accepting PROXY protocol headers when a gateway is deployed behind a PROXY protocol-capable load balancer, see xref:con-configuring-proxy-protocol-{context}[Configuring PROXY protocol on a gateway].
 
 == Port Identifies Node
@@ -244,6 +256,8 @@ The gateway exposes the following broker addresses:
 
 Both the `advertisedBrokerAddressPattern` and `bootstrapAddress` configuration parameters accept the `$(virtualClusterName)` replacement token, 
 which is optional. If included, `$(virtualClusterName)` is replaced with the name of the gateway's virtual cluster.
+
+The `advertisedBrokerAddressPattern` must produce hostnames, not IP addresses, because clients do not send SNI when they connect to an IP address.
 
 .Example SNI Host Identifies Node configuration with customized advertised port
 [source,yaml]
