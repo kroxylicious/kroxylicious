@@ -1017,4 +1017,104 @@ class CipherTrustMockServerTest {
         }).doesNotThrowAnyException();
     }
 
+    @Test
+    void enforceLeastPrivilegeAllowsProductionOperationsAndRejectsAdminOperationsForLeastPrivilegeToken() throws Exception {
+        try (CipherTrustMockServer lpServer = new CipherTrustMockServer(false, false, true);
+                HttpClient httpClient = HttpClient.newHttpClient()) {
+            lpServer.start();
+            String lpBaseUrl = lpServer.getBaseUrl();
+
+            String adminBearer = "Bearer " + authenticate(httpClient, lpBaseUrl,
+                    CipherTrustMockServer.TEST_ADMIN_USERNAME, CipherTrustMockServer.TEST_ADMIN_PASSWORD);
+            String lpBearer = "Bearer " + authenticate(httpClient, lpBaseUrl,
+                    CipherTrustMockServer.TEST_USERNAME, CipherTrustMockServer.TEST_PASSWORD);
+
+            assertThat(adminBearer).isNotEqualTo(lpBearer);
+
+            // Admin creates a KEK
+            var createBody = OBJECT_MAPPER.writeValueAsString(new CreateKeyRequest("lp-key", "aes", 12, Map.of("test", "1")));
+            var createAsAdmin = HttpRequest.newBuilder()
+                    .uri(URI.create(lpBaseUrl + "/api/v1/vault/keys2/"))
+                    .header("Authorization", adminBearer)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(createBody))
+                    .build();
+            var createAdminResp = httpClient.send(createAsAdmin, HttpResponse.BodyHandlers.ofString());
+            assertThat(createAdminResp.statusCode()).isEqualTo(200);
+            String keyId = OBJECT_MAPPER.readValue(createAdminResp.body(), CreateKeyResponse.class).id();
+
+            // Least-privilege identity can read key by name, encrypt, decrypt, and fetch random bytes
+            var getByName = HttpRequest.newBuilder()
+                    .uri(URI.create(lpBaseUrl + "/api/v1/vault/keys2/lp-key?type=name"))
+                    .header("Authorization", lpBearer)
+                    .GET()
+                    .build();
+            assertThat(httpClient.send(getByName, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+
+            var encryptReq = HttpRequest.newBuilder()
+                    .uri(URI.create(lpBaseUrl + "/api/v1/crypto/encrypt"))
+                    .header("Authorization", lpBearer)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(OBJECT_MAPPER.writeValueAsString(
+                            new EncryptRequest("lp-key", "hello".getBytes(StandardCharsets.UTF_8), "name"))))
+                    .build();
+            var encryptResp = httpClient.send(encryptReq, HttpResponse.BodyHandlers.ofString());
+            assertThat(encryptResp.statusCode()).isEqualTo(200);
+            EncryptResponse encrypted = OBJECT_MAPPER.readValue(encryptResp.body(), EncryptResponse.class);
+
+            var decryptReq = HttpRequest.newBuilder()
+                    .uri(URI.create(lpBaseUrl + "/api/v1/crypto/decrypt"))
+                    .header("Authorization", lpBearer)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(OBJECT_MAPPER.writeValueAsString(
+                            new DecryptRequest(encrypted.ciphertext(), encrypted.tag(), encrypted.id(),
+                                    encrypted.version(), encrypted.mode(), encrypted.iv()))))
+                    .build();
+            assertThat(httpClient.send(decryptReq, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+
+            // Least-privilege identity is rejected with 403 on admin operations
+            var createAsLp = HttpRequest.newBuilder()
+                    .uri(URI.create(lpBaseUrl + "/api/v1/vault/keys2/"))
+                    .header("Authorization", lpBearer)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(createBody))
+                    .build();
+            assertThat(httpClient.send(createAsLp, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+
+            var rotateAsLp = HttpRequest.newBuilder()
+                    .uri(URI.create(lpBaseUrl + "/api/v1/vault/keys2/lp-key/versions/?type=name"))
+                    .header("Authorization", lpBearer)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(OBJECT_MAPPER.writeValueAsString(new RotateKeyRequest())))
+                    .build();
+            assertThat(httpClient.send(rotateAsLp, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+
+            var listAsLp = HttpRequest.newBuilder()
+                    .uri(URI.create(lpBaseUrl + "/api/v1/vault/keys2?name=lp-key"))
+                    .header("Authorization", lpBearer)
+                    .GET()
+                    .build();
+            assertThat(httpClient.send(listAsLp, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+
+            var deleteAsLp = HttpRequest.newBuilder()
+                    .uri(URI.create(lpBaseUrl + "/api/v1/vault/keys2/" + keyId + "?type=id"))
+                    .header("Authorization", lpBearer)
+                    .DELETE()
+                    .build();
+            assertThat(httpClient.send(deleteAsLp, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+        }
+    }
+
+    private static String authenticate(HttpClient httpClient, String serverUrl, String username, String password) throws Exception {
+        var authRequest = AuthRequest.withPassword(username, password, null);
+        var request = HttpRequest.newBuilder()
+                .uri(URI.create(serverUrl + "/api/v1/auth/tokens/"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(OBJECT_MAPPER.writeValueAsString(authRequest)))
+                .build();
+        var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        return OBJECT_MAPPER.readValue(response.body(), AuthResponse.class).jwt();
+    }
+
 }
