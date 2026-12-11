@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
 import org.slf4j.Logger;
@@ -81,20 +82,26 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  *
  * <h3>Authentication Mode</h3>
  * <ul>
- * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE</b> - Authentication mode: PASSWORD or CLIENT_CERT (default: CLIENT_CERT)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE</b> - Authentication mode for production KMS: PASSWORD or CLIENT_CERT (default: CLIENT_CERT)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_AUTH_MODE</b> - Optional authentication mode for admin/facade operations (defaults to AUTH_MODE)</li>
  * </ul>
  *
  * <h3>Password Authentication (when AUTH_MODE=PASSWORD)</h3>
  * <ul>
- * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_USERNAME</b> - Username (required for real server, ignored for mock)</li>
- * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_PASSWORD</b> - Password (required for real server, ignored for mock)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_USERNAME</b> - Least-privilege username (required for real server, ignored for mock)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_PASSWORD</b> - Least-privilege password (required for real server, ignored for mock)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_USERNAME</b> - Optional admin username for key management (falls back to USERNAME if no ADMIN_* vars set)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_PASSWORD</b> - Optional admin password for key management</li>
  * </ul>
  *
  * <h3>Client Certificate Authentication (when AUTH_MODE=CLIENT_CERT)</h3>
  * <ul>
- * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_ID</b> - Client ID (required for real server, ignored for mock)</li>
- * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_CERT</b> - Path to client certificate PEM file (required for real server, ignored for mock)</li>
- * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_KEY</b> - Path to client private key PEM file (required for real server, ignored for mock)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_ID</b> - Least-privilege client ID (required for real server, ignored for mock)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_CERT</b> - Path to least-privilege client certificate PEM file (required for real server, ignored for mock)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_KEY</b> - Path to least-privilege client private key PEM file (required for real server, ignored for mock)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_CLIENT_ID</b> - Optional admin client ID for key management (falls back to CLIENT_ID if no ADMIN_* vars set)</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_CLIENT_CERT</b> - Optional path to admin client certificate PEM file</li>
+ * <li><b>KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_CLIENT_KEY</b> - Optional path to admin client private key PEM file</li>
  * </ul>
  *
  * <h3>TLS Configuration (optional, for real server only)</h3>
@@ -134,6 +141,12 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
     private static final String ENV_CLIENT_CERT = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_CERT";
     private static final String ENV_CLIENT_KEY = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_KEY";
     private static final String ENV_AUTH_MODE = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE";
+    private static final String ENV_ADMIN_AUTH_MODE = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_AUTH_MODE";
+    private static final String ENV_ADMIN_USERNAME = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_USERNAME";
+    private static final String ENV_ADMIN_PASSWORD = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_PASSWORD";
+    private static final String ENV_ADMIN_CLIENT_ID = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_CLIENT_ID";
+    private static final String ENV_ADMIN_CLIENT_CERT = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_CLIENT_CERT";
+    private static final String ENV_ADMIN_CLIENT_KEY = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_CLIENT_KEY";
     private static final String ENV_TLS_INSECURE = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_TLS_INSECURE";
     private static final String ENV_TLS_CA_CERT = "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_TLS_CA_CERT";
     @SuppressWarnings("java:S1075") // Ignore URIs should not be hardcoded as this path is defined by API contact
@@ -148,6 +161,8 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
 
     private final boolean useReal;
     private final AuthMode authMode;
+    private final AuthMode adminAuthMode;
+    private final UnaryOperator<String> envProvider;
     private final String testRunInstance = UUID.randomUUID().toString();
 
     @Nullable
@@ -158,6 +173,9 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
 
     @Nullable
     private ConnectionConfig connectionConfig;
+
+    @Nullable
+    private ConnectionConfig adminConnectionConfig;
 
     @Nullable
     private HttpClient httpClient;
@@ -182,17 +200,41 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
      */
     @SuppressWarnings("java:S2068") // Suppressed warning as this method uses a a test password
     public CipherTrustTestKmsFacade() {
-        String urlStr = System.getenv(ENV_URL);
+        this(System::getenv);
+    }
+
+    CipherTrustTestKmsFacade(UnaryOperator<String> envProvider) {
+        this.envProvider = Objects.requireNonNull(envProvider);
+        String urlStr = envProvider.apply(ENV_URL);
         this.useReal = urlStr != null && !urlStr.isEmpty();
-        this.authMode = determineAuthMode();
+        this.authMode = determineAuthMode(ENV_AUTH_MODE, AuthMode.CLIENT_CERT);
+        this.adminAuthMode = this.useReal ? determineAuthMode(ENV_ADMIN_AUTH_MODE, this.authMode) : this.authMode;
         this.cipherTrustUrl = useReal ? URI.create(urlStr) : null;
         this.mockServer = null;
         this.connectionConfig = null; // Will be created in start()
+        this.adminConnectionConfig = null; // Will be created in start()
     }
 
-    private static AuthMode determineAuthMode() {
-        // ENV_AUTH_MODE controls auth mode for both real and mock (defaults to CLIENT_CERT)
-        return AuthMode.valueOf(System.getenv().getOrDefault(ENV_AUTH_MODE, AuthMode.CLIENT_CERT.name()).toUpperCase(Locale.ROOT));
+    private AuthMode determineAuthMode(String envVar, AuthMode defaultMode) {
+        String modeValue = envProvider.apply(envVar);
+        if (modeValue == null || modeValue.isEmpty()) {
+            return defaultMode;
+        }
+        return AuthMode.valueOf(modeValue.toUpperCase(Locale.ROOT));
+    }
+
+    private boolean hasEnvVar(String envVar) {
+        String value = envProvider.apply(envVar);
+        return value != null && !value.isEmpty();
+    }
+
+    private boolean hasAdminCredentials() {
+        return hasEnvVar(ENV_ADMIN_AUTH_MODE)
+                || hasEnvVar(ENV_ADMIN_USERNAME)
+                || hasEnvVar(ENV_ADMIN_PASSWORD)
+                || hasEnvVar(ENV_ADMIN_CLIENT_ID)
+                || hasEnvVar(ENV_ADMIN_CLIENT_CERT)
+                || hasEnvVar(ENV_ADMIN_CLIENT_KEY);
     }
 
     @Override
@@ -204,22 +246,28 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
     @Override
     public void start() {
         if (useReal) {
-            connectionConfig = createConnectionConfigForReal();
+            connectionConfig = createConnectionConfigForReal(authMode, ENV_USERNAME, ENV_PASSWORD,
+                    ENV_CLIENT_ID, ENV_CLIENT_CERT, ENV_CLIENT_KEY);
+            adminConnectionConfig = hasAdminCredentials()
+                    ? createConnectionConfigForReal(adminAuthMode, ENV_ADMIN_USERNAME, ENV_ADMIN_PASSWORD,
+                            ENV_ADMIN_CLIENT_ID, ENV_ADMIN_CLIENT_CERT, ENV_ADMIN_CLIENT_KEY)
+                    : connectionConfig;
         }
         else {
             boolean useClientCert = authMode == AuthMode.CLIENT_CERT;
-            mockServer = new CipherTrustMockServer(true, useClientCert);
+            mockServer = new CipherTrustMockServer(true, useClientCert, true);
             mockServer.start();
             cipherTrustUrl = URI.create(mockServer.getBaseUrl());
 
             connectionConfig = mockServer.createClientConnectionConfig();
+            adminConnectionConfig = mockServer.createAdminConnectionConfig();
         }
 
-        // Build HttpClient with TLS config (common for both real and mock)
+        // Build HttpClient with admin TLS config (common for both real and mock)
         HttpClient.Builder clientBuilder = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(30));
 
-        TlsHttpClientConfigurator tlsConfigurator = new TlsHttpClientConfigurator(connectionConfig.tls());
+        TlsHttpClientConfigurator tlsConfigurator = new TlsHttpClientConfigurator(adminConnectionConfig.tls());
         tlsConfigurator.apply(clientBuilder);
 
         this.httpClient = clientBuilder.build();
@@ -239,22 +287,22 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
 
         LOGGER.atDebug()
                 .addKeyValue("useReal", useReal)
-                .addKeyValue("authMode", authMode)
-                .log("Authenticated to CipherTrust Manager");
+                .addKeyValue("adminAuthMode", adminAuthMode)
+                .log("Authenticated admin facade to CipherTrust Manager");
     }
 
     private AuthRequest buildAuthRequest() {
-        Objects.requireNonNull(connectionConfig);
-        return switch (authMode) {
+        ConnectionConfig config = Objects.requireNonNull(adminConnectionConfig);
+        return switch (adminAuthMode) {
             case PASSWORD -> {
                 // Username/password authentication
-                var username = Objects.requireNonNull(connectionConfig.username());
-                var password = Objects.requireNonNull(connectionConfig.password());
+                var username = Objects.requireNonNull(config.username());
+                var password = Objects.requireNonNull(config.password());
                 yield AuthRequest.withPassword(username, password, null);
             }
             case CLIENT_CERT -> {
                 // Client certificate authentication
-                var clientId = Objects.requireNonNull(connectionConfig.clientId());
+                var clientId = Objects.requireNonNull(config.clientId());
                 yield AuthRequest.withClientCredential(clientId);
             }
         };
@@ -316,25 +364,29 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
      *
      * @return connection configuration
      */
-    private ConnectionConfig createConnectionConfigForReal() {
-        final Tls tls = createTlsForReal();
-        return switch (authMode) {
-
+    private ConnectionConfig createConnectionConfigForReal(AuthMode mode,
+                                                           String usernameEnv,
+                                                           String passwordEnv,
+                                                           String clientIdEnv,
+                                                           String clientCertEnv,
+                                                           String clientKeyEnv) {
+        final Tls tls = createTlsForReal(mode, clientCertEnv, clientKeyEnv);
+        return switch (mode) {
             case PASSWORD -> {
-                var username = System.getenv(ENV_USERNAME);
-                if (username == null) {
-                    throw new IllegalStateException("Environment variable " + ENV_USERNAME + " must be set for password authentication");
+                var username = envProvider.apply(usernameEnv);
+                if (username == null || username.isEmpty()) {
+                    throw new IllegalStateException("Environment variable " + usernameEnv + " must be set for password authentication");
                 }
-                var password = System.getenv(ENV_PASSWORD);
-                if (password == null) {
-                    throw new IllegalStateException("Environment variable " + ENV_PASSWORD + " must be set for password authentication");
+                var password = envProvider.apply(passwordEnv);
+                if (password == null || password.isEmpty()) {
+                    throw new IllegalStateException("Environment variable " + passwordEnv + " must be set for password authentication");
                 }
                 yield new ConnectionConfig(username, password, null, tls);
             }
             case CLIENT_CERT -> {
-                var clientId = System.getenv(ENV_CLIENT_ID);
-                if (clientId == null) {
-                    throw new IllegalStateException("Environment variable " + ENV_CLIENT_ID + " must be set for client certificate authentication");
+                var clientId = envProvider.apply(clientIdEnv);
+                if (clientId == null || clientId.isEmpty()) {
+                    throw new IllegalStateException("Environment variable " + clientIdEnv + " must be set for client certificate authentication");
                 }
 
                 yield new ConnectionConfig(null, null, clientId, tls);
@@ -343,11 +395,11 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
     }
 
     @Nullable
-    private Tls createTlsForReal() {
+    private Tls createTlsForReal(AuthMode mode, String clientCertEnv, String clientKeyEnv) {
         KeyPair keyPair = null;
-        if (authMode == AuthMode.CLIENT_CERT) {
-            String certPath = System.getenv(ENV_CLIENT_CERT);
-            String keyPath = System.getenv(ENV_CLIENT_KEY);
+        if (mode == AuthMode.CLIENT_CERT) {
+            String certPath = envProvider.apply(clientCertEnv);
+            String keyPath = envProvider.apply(clientKeyEnv);
             if (certPath != null && keyPath != null) {
                 keyPair = new KeyPair(keyPath, certPath, null);
             }
@@ -360,13 +412,14 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
     @Nullable
     private TrustProvider createTrustProviderForReal() {
         // Priority 1: Insecure mode
-        boolean tlsInsecure = Boolean.parseBoolean(System.getenv().getOrDefault(ENV_TLS_INSECURE, "false"));
+        String insecureStr = envProvider.apply(ENV_TLS_INSECURE);
+        boolean tlsInsecure = insecureStr != null && Boolean.parseBoolean(insecureStr);
         if (tlsInsecure) {
             return new InsecureTls(true);
         }
 
         // Priority 2: Custom CA cert
-        String tlsCaCertPath = System.getenv(ENV_TLS_CA_CERT);
+        String tlsCaCertPath = envProvider.apply(ENV_TLS_CA_CERT);
         if (tlsCaCertPath != null && !tlsCaCertPath.isEmpty()) {
             return new TrustStore(tlsCaCertPath, null, Tls.PEM, null);
         }
