@@ -8,6 +8,7 @@ package io.kroxylicious.filter.validation.validators.topic;
 
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ import io.kroxylicious.filter.validation.validators.Result;
 import io.kroxylicious.filter.validation.validators.record.RecordValidator;
 import io.kroxylicious.kafka.common.message.ProduceRequestData.PartitionProduceData;
 import io.kroxylicious.kafka.common.message.ProduceRequestData.TopicProduceData;
+import io.kroxylicious.kafka.common.record.internal.MutableRecordBatch;
 import io.kroxylicious.kafka.common.record.internal.Record;
 import io.kroxylicious.testing.filter.record.RecordTestUtils;
 
@@ -160,6 +162,65 @@ class PerRecordTopicValidatorTest {
                 .returns(1, PartitionValidationResult::index)
                 .extracting(PartitionValidationResult::recordValidationFailures, list(RecordValidationFailure.class))
                 .hasSize(1);
+    }
+
+    @Test
+    void invalidIndexIsRelativeToBatchWhenPartitionHasMultipleBatches() {
+        var bad = RecordTestUtils.record(3, null, "bad");
+        var tpd = createTopicProduceDataWithOnePartition(
+                batch(RecordTestUtils.record(0, null, "good"), RecordTestUtils.record(1, null, "good")),
+                batch(RecordTestUtils.record(2, null, "good"), bad));
+        var topicValidator = new PerRecordTopicValidator(validator);
+
+        when(validator.validate(any(Record.class))).thenReturn(Result.VALID_RESULT_STAGE);
+        when(validator.validate(bad)).thenReturn(CompletableFuture.completedStage(new Result(false, "my bad record")));
+        var result = topicValidator.validateTopicData(tpd, tpd.name());
+
+        assertThat(result)
+                .succeedsWithin(Duration.ofSeconds(1))
+                .extracting(TopicValidationResult::invalidPartitions, stream(PartitionValidationResult.class))
+                .singleElement()
+                .extracting(PartitionValidationResult::recordValidationFailures, list(RecordValidationFailure.class))
+                .containsExactly(new RecordValidationFailure(1, "my bad record"));
+    }
+
+    @Test
+    void onlyFirstInvalidBatchIsReportedButAllRecordsAreValidated() {
+        var bad = RecordTestUtils.record(2, null, "bad");
+        var ugly = RecordTestUtils.record(3, null, "ugly");
+        var badInLaterBatch = RecordTestUtils.record(4, null, "bad in later batch");
+        var tpd = createTopicProduceDataWithOnePartition(
+                batch(RecordTestUtils.record(0, null, "good")),
+                batch(RecordTestUtils.record(1, null, "good"), bad, ugly),
+                batch(badInLaterBatch, RecordTestUtils.record(5, null, "good")));
+        var topicValidator = new PerRecordTopicValidator(validator);
+
+        when(validator.validate(any(Record.class))).thenReturn(Result.VALID_RESULT_STAGE);
+        when(validator.validate(bad)).thenReturn(CompletableFuture.completedStage(new Result(false, "my bad record")));
+        when(validator.validate(ugly)).thenReturn(CompletableFuture.completedStage(new Result(false, "my ugly record")));
+        when(validator.validate(badInLaterBatch)).thenReturn(CompletableFuture.completedStage(new Result(false, "my later bad record")));
+        var result = topicValidator.validateTopicData(tpd, tpd.name());
+
+        assertThat(result)
+                .succeedsWithin(Duration.ofSeconds(1))
+                .extracting(TopicValidationResult::invalidPartitions, stream(PartitionValidationResult.class))
+                .singleElement()
+                .extracting(PartitionValidationResult::recordValidationFailures, list(RecordValidationFailure.class))
+                .containsExactly(new RecordValidationFailure(1, "my bad record"), new RecordValidationFailure(2, "my ugly record"));
+
+        for (Record record : List.of(bad, ugly, badInLaterBatch)) {
+            verify(this.validator, times(1)).validate(record);
+        }
+    }
+
+    private static MutableRecordBatch batch(Record... records) {
+        return RecordTestUtils.memoryRecords(List.of(records)).batches().iterator().next();
+    }
+
+    private static TopicProduceData createTopicProduceDataWithOnePartition(MutableRecordBatch... batches) {
+        var tpd = new TopicProduceData();
+        tpd.partitionData().add(new PartitionProduceData().setIndex(0).setRecords(RecordTestUtils.memoryRecords(batches)));
+        return tpd;
     }
 
     private static TopicProduceData createTopicProduceDataWithOnePartition(Record... records) {

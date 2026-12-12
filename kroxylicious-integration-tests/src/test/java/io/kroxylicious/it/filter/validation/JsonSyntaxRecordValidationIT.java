@@ -12,11 +12,17 @@ import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.InvalidRecordException;
+import org.apache.kafka.common.message.ProduceRequestData;
+import org.apache.kafka.common.message.ProduceResponseData;
+import org.apache.kafka.common.protocol.ApiKeys;
+import org.apache.kafka.common.protocol.Errors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.kroxylicious.filter.validation.RecordValidation;
 import io.kroxylicious.proxy.config.NamedFilterDefinition;
+import io.kroxylicious.testing.filter.record.KafkaRecordTestUtils;
+import io.kroxylicious.testing.integration.Request;
 import io.kroxylicious.testing.integration.config.NamedFilterDefinitionBuilder;
 import io.kroxylicious.testing.kafka.api.KafkaCluster;
 import io.kroxylicious.testing.kafka.junit5ext.KafkaClusterExtension;
@@ -25,6 +31,7 @@ import io.kroxylicious.testing.kafka.junit5ext.TopicPartitions;
 
 import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.proxy;
 import static io.kroxylicious.testing.integration.tester.KroxyliciousTesters.kroxyliciousTester;
+import static io.kroxylicious.testing.integration.tester.KroxyliciousTesters.mockKafkaKroxyliciousTester;
 import static java.util.UUID.randomUUID;
 import static org.apache.kafka.clients.producer.ProducerConfig.LINGER_MS_CONFIG;
 import static org.apache.kafka.clients.producer.ProducerConfig.TRANSACTIONAL_ID_CONFIG;
@@ -193,6 +200,54 @@ class JsonSyntaxRecordValidationIT extends RecordValidationBaseIT {
                 var producer = tester.producer()) {
             var result = producer.send(new ProducerRecord<>(topic.name(), "my-key", null));
             assertThatFutureFails(result, InvalidRecordException.class, "Null buffer invalid");
+        }
+    }
+
+    /**
+     * The Kafka producer always sends a single batch per partition, so the request is built by hand.
+     */
+    @Test
+    void recordErrorBatchIndexIsRelativeToBatch() {
+        String topicName = "my-topic";
+        String className = RecordValidation.class.getName();
+        NamedFilterDefinition filterDef = new NamedFilterDefinitionBuilder(className, className).withConfig("rules",
+                List.of(Map.of("topicNames", List.of(topicName), "valueRule",
+                        Map.of("syntacticallyCorrectJson", Map.of()))))
+                .build();
+
+        var firstBatch = KafkaRecordTestUtils.memoryRecords(List.of(
+                KafkaRecordTestUtils.record(0, "my-key", SYNTACTICALLY_CORRECT_JSON),
+                KafkaRecordTestUtils.record(1, "my-key", SYNTACTICALLY_CORRECT_JSON)));
+        var secondBatch = KafkaRecordTestUtils.memoryRecords(List.of(
+                KafkaRecordTestUtils.record(2, "my-key", SYNTACTICALLY_CORRECT_JSON),
+                KafkaRecordTestUtils.record(3, "my-key", SYNTACTICALLY_INCORRECT_JSON)));
+        var topicData = new ProduceRequestData.TopicProduceData()
+                .setName(topicName)
+                .setPartitionData(List.of(new ProduceRequestData.PartitionProduceData()
+                        .setIndex(0)
+                        .setRecords(KafkaRecordTestUtils.memoryRecords(firstBatch.batches().iterator().next(), secondBatch.batches().iterator().next()))));
+        var produceRequest = new ProduceRequestData()
+                .setAcks((short) 1)
+                .setTimeoutMs(5000)
+                .setTopicData(new ProduceRequestData.TopicProduceDataCollection(List.of(topicData).iterator()));
+
+        try (var tester = mockKafkaKroxyliciousTester(bootstrap -> proxy(bootstrap)
+                .addToFilterDefinitions(filterDef)
+                .addToDefaultFilters(filterDef.name()));
+                var client = tester.simpleTestClient()) {
+            var response = client.getSync(new Request(ApiKeys.PRODUCE, (short) 9, "client", produceRequest));
+
+            var produceResponse = (ProduceResponseData) response.payload().message();
+            assertThat(produceResponse.responses())
+                    .flatExtracting(ProduceResponseData.TopicProduceResponse::partitionResponses)
+                    .singleElement()
+                    .satisfies(partitionResponse -> {
+                        assertThat(partitionResponse.errorCode()).isEqualTo(Errors.INVALID_RECORD.code());
+                        assertThat(partitionResponse.recordErrors())
+                                .singleElement()
+                                .returns(1, ProduceResponseData.BatchIndexAndErrorMessage::batchIndex);
+                    });
+            assertThat(tester.getRequestsForApiKey(ApiKeys.PRODUCE)).isEmpty();
         }
     }
 
