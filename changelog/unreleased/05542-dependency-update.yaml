@@ -1,0 +1,4 @@
+title: "build(deps): bump org.codehaus.plexus:plexus-build-api from 1.2.0 to 1.4.0"
+type: build
+merge_requests:
+  - 5542
