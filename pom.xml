@@ -88,7 +88,7 @@
         <azure.security.keyvault.keys.version>4.13.0</azure.security.keyvault.keys.version>
         <azure.identity.version>1.19.0</azure.identity.version>
         <azure.core.version>1.61.0</azure.core.version>
-        <azure.core.http.netty.version>1.17.0</azure.core.http.netty.version>
+        <azure.core.http.netty.version>1.18.0</azure.core.http.netty.version>
         <lowkey.version>7.4.30</lowkey.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <netty-leak-detector-junit-extension.version>0.2.2</netty-leak-detector-junit-extension.version>
