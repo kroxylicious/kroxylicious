@@ -1,0 +1,4 @@
+title: "build(deps): bump io.strimzi:api from 1.3.0 to 1.3.1"
+type: build
+merge_requests:
+  - 5543
