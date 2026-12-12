@@ -1,0 +1,4 @@
+title: "fix(record-validation): report record error batch index relative to the record's own batch"
+type: fixed
+issues:
+  - 5528
