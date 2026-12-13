@@ -25,6 +25,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.nettyplus.leakdetector.junit.NettyLeakDetectorExtension;
 import io.github.sambarker.logsquelcher.CapturedLogs;
+import io.github.sambarker.logsquelcher.EffectiveLogLevel;
 import io.github.sambarker.logsquelcher.LogSquelcherExtension;
 import io.github.sambarker.logsquelcher.LoggingEventAssert;
 
@@ -79,6 +80,7 @@ class ProtocolLoggerFilterIT {
     }
 
     @Test
+    @EffectiveLogLevel(level = Level.DEBUG, loggerName = "io.kroxylicious.filter.protocollogger.ProtocolLoggerFilter")
     void apiKeyGatingEmitsOnlyConfiguredKeys(@BrokerCluster KafkaCluster cluster, Topic topic, CapturedLogs capturedLogs) {
         // Given
         var filterDef = new NamedFilterDefinitionBuilder(
@@ -121,6 +123,7 @@ class ProtocolLoggerFilterIT {
     // unit tests cover this with NOPLogger.
 
     @Test
+    @EffectiveLogLevel(level = Level.DEBUG, loggerName = "io.kroxylicious.filter.protocollogger.ProtocolLoggerFilter")
     void realClientNegotiatedVersionsProduceValidEntries(@BrokerCluster KafkaCluster cluster, Topic topic, CapturedLogs capturedLogs) {
         // Given
         var filterDef = new NamedFilterDefinitionBuilder(
