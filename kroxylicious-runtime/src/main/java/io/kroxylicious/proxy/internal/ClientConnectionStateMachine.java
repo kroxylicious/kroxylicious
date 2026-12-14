@@ -6,6 +6,7 @@
 
 package io.kroxylicious.proxy.internal;
 
+import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 
 import org.slf4j.Logger;
@@ -51,6 +53,7 @@ import io.kroxylicious.proxy.internal.routing.RouteDescriptor;
 import io.kroxylicious.proxy.internal.routing.UpstreamClusterModel;
 import io.kroxylicious.proxy.internal.util.ActivationToken;
 import io.kroxylicious.proxy.internal.util.Metrics;
+import io.kroxylicious.proxy.internal.util.NegotiatedTlsParameters;
 import io.kroxylicious.proxy.internal.util.StableKroxyliciousLinkGenerator;
 import io.kroxylicious.proxy.internal.util.VirtualClusterNode;
 import io.kroxylicious.proxy.model.VirtualClusterModel;
@@ -924,6 +927,7 @@ public class ClientConnectionStateMachine {
      * @param sslSession the negotiated TLS session
      */
     public void onClientTlsHandshakeSuccess(SSLSession sslSession) {
+        onClientConnectionEstablished(sslSession);
         this.clientSubjectManager.subjectFromTransport(sslSession, transportSubjectBuilder,
                 Objects.requireNonNull(frontendHandler).eventLoopExecutor(), this::onTransportSubjectBuilt);
     }
@@ -937,6 +941,7 @@ public class ClientConnectionStateMachine {
         if (!this.isTlsListener()) {
             this.clientSubjectManager.subjectFromTransport(null, this.transportSubjectBuilder,
                     frontendHandler.eventLoopExecutor(), this::onTransportSubjectBuilt);
+            onClientConnectionEstablished(null);
         }
         frontendHandler.inClientActive();
 
@@ -1265,6 +1270,48 @@ public class ClientConnectionStateMachine {
                             () -> serverConnections.values().stream().mapToInt(ServerConnectionStateMachine::serverMessagesInFlightCount).sum())
                     .log("Drain interrupted by connection close — signalling drain policy from toClosed path");
             pendingDrainCallback.run();
+        }
+    }
+
+    /**
+     * Records that the client-to-proxy connection has been established: increments the opened-connection
+     * counter and emits the connection log line, both labelled with the gateway and (for TLS) the
+     * negotiated TLS parameters. Called once per connection: on a successful TLS handshake for a TLS
+     * gateway, or on becoming active for a plain-text gateway.
+     *
+     * @param sslSession the negotiated TLS session, or null for a plain-text connection
+     */
+    private void onClientConnectionEstablished(@Nullable SSLSession sslSession) {
+        NegotiatedTlsParameters tls = sslSession != null ? NegotiatedTlsParameters.of(sslSession) : null;
+        Metrics.clientToProxyOpenedConnectionCounter(clusterName(), endpointBinding.endpointGateway().name(),
+                tls != null ? tls : NegotiatedTlsParameters.PLAINTEXT).increment();
+        ConnectionLog.clientConnectionEstablished(sessionId(), clusterName(), endpointBinding.endpointGateway().name(),
+                clientAddressString(), sslSession != null ? clientCertificateSubject(sslSession) : null, tls);
+    }
+
+    /**
+     * The client address as {@code host:port}: the PROXY protocol source address when a PROXY header was
+     * received, otherwise the client socket's remote address.
+     */
+    private String clientAddressString() {
+        Optional<ClientProxyProtocolContext> proxyProtocolContext = clientProxyProtocolContext();
+        if (proxyProtocolContext.isPresent() && proxyProtocolContext.get().sourceAddress() instanceof InetSocketAddress isa) {
+            return HostPort.asString(isa.getHostString(), isa.getPort());
+        }
+        var frontend = Objects.requireNonNull(frontendHandler);
+        return HostPort.asString(frontend.remoteHost(), frontend.remotePort());
+    }
+
+    /**
+     * The subject name of the client certificate, or null when the client presented no certificate.
+     */
+    @Nullable
+    private static String clientCertificateSubject(SSLSession sslSession) {
+        try {
+            return sslSession.getPeerPrincipal().getName();
+        }
+        catch (SSLPeerUnverifiedException e) {
+            return null;
         }
     }
 

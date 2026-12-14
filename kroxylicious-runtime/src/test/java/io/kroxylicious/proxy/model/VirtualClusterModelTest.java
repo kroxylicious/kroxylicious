@@ -106,7 +106,7 @@ class VirtualClusterModelTest {
     @Test
     void usesDynamicTlsCredentialsReturnsFalseWhenDynamicRouting() {
         var routeDescriptors = Map.of("r1",
-                new RouteDescriptor("r1", 0, new TargetCluster("broker:9092", Optional.empty()), null, List.of()));
+                new RouteDescriptor("r1", 0, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of()));
         VirtualClusterModel model = new VirtualClusterModel("wibble",
                 new DynamicRouting("some-router", routeDescriptors, mock(RouterChainFactory.class)),
                 false, false, EMPTY_FILTERS, CacheConfiguration.DEFAULT, null, Duration.ofSeconds(10), null);
@@ -150,7 +150,7 @@ class VirtualClusterModelTest {
     void tlsCredentialSupplierManagerIsAccessibleViaRoute() {
         var credentialSupplierConfig = new TlsCredentialSupplierConfig("TestSupplierFactory", new TestSupplierConfig("test"));
         TargetCluster targetCluster = new TargetCluster("bootstrap:9092", Optional.of(new Tls(null, null, null, null, credentialSupplierConfig)));
-        var clusterModel = UpstreamClusterModel.build(targetCluster, pluginFactoryRegistry());
+        var clusterModel = UpstreamClusterModel.build(null, targetCluster, pluginFactoryRegistry());
 
         VirtualClusterModel model = new VirtualClusterModel("wibble", new DirectRouting(DIRECT_ROUTE_NAME, clusterModel), false, false, EMPTY_FILTERS,
                 CacheConfiguration.DEFAULT, null, Duration.ofSeconds(10), null);
@@ -180,7 +180,7 @@ class VirtualClusterModelTest {
 
         var credentialSupplierConfig = new TlsCredentialSupplierConfig("TestSupplierFactory", new TestSupplierConfig("test"));
         var targetCluster = new TargetCluster("bootstrap:9092", Optional.of(new Tls(null, null, null, null, credentialSupplierConfig)));
-        var clusterModel = UpstreamClusterModel.build(targetCluster, combinedPluginFactoryRegistry());
+        var clusterModel = UpstreamClusterModel.build(null, targetCluster, combinedPluginFactoryRegistry());
         var model = new VirtualClusterModel("vc1", new DirectRouting(DIRECT_ROUTE_NAME, clusterModel), false, false, filters,
                 CacheConfiguration.DEFAULT, null, Duration.ofSeconds(10), combinedPluginFactoryRegistry());
 
@@ -224,7 +224,7 @@ class VirtualClusterModelTest {
     @Test
     void dynamicRoutingVcmHasNoUpstreamSslContext() {
         var routeDescriptors = Map.of("route1",
-                new RouteDescriptor("route1", 0, new TargetCluster("broker:9092", Optional.empty()), null, List.of()));
+                new RouteDescriptor("route1", 0, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of()));
         var dynamicRouting = new DynamicRouting("myrouter", routeDescriptors, mock(RouterChainFactory.class));
 
         VirtualClusterModel model = new VirtualClusterModel("routed-vc", dynamicRouting, false, false, EMPTY_FILTERS,
@@ -239,7 +239,7 @@ class VirtualClusterModelTest {
     @Test
     void logVirtualClusterSummaryWorksForDynamicRouting() {
         var routeDescriptors = Map.of("route1",
-                new RouteDescriptor("route1", 0, new TargetCluster("broker:9092", Optional.empty()), null, List.of()));
+                new RouteDescriptor("route1", 0, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of()));
         VirtualClusterModel model = new VirtualClusterModel("routed-vc",
                 new DynamicRouting("myrouter", routeDescriptors, mock(RouterChainFactory.class)),
                 false, false, EMPTY_FILTERS, CacheConfiguration.DEFAULT, null, Duration.ofSeconds(10), null);
@@ -251,7 +251,7 @@ class VirtualClusterModelTest {
     void closeClosesRouterChainFactory() {
         // Given
         var rcf = mock(RouterChainFactory.class);
-        var routeDescriptor = new RouteDescriptor("r1", 0, null, "nested", List.of());
+        var routeDescriptor = new RouteDescriptor("r1", 0, null, null, "nested", List.of());
         var model = new VirtualClusterModel("routed-vc",
                 new DynamicRouting("r1", Map.of("r1", routeDescriptor), rcf),
                 false, false, EMPTY_FILTERS, CacheConfiguration.DEFAULT, null, Duration.ofSeconds(10), null);
@@ -271,8 +271,8 @@ class VirtualClusterModelTest {
         }, c -> {
         });
         var filterDef = new NamedFilterDefinition(sharedFilterName, FlakyFactory.class.getName(), flakyConfig);
-        var routeA = new RouteDescriptor("route-a", 0, new TargetCluster("broker:9092", Optional.empty()), null, List.of(filterDef));
-        var routeB = new RouteDescriptor("route-b", 1, new TargetCluster("broker:9093", Optional.empty()), null, List.of(filterDef));
+        var routeA = new RouteDescriptor("route-a", 0, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of(filterDef));
+        var routeB = new RouteDescriptor("route-b", 1, new TargetCluster("broker:9093", Optional.empty()), null, null, List.of(filterDef));
         var model = new VirtualClusterModel("vc",
                 new DynamicRouting("myrouter", Map.of("route-a", routeA, "route-b", routeB), mock(RouterChainFactory.class)),
                 false, false, EMPTY_FILTERS,
@@ -292,7 +292,7 @@ class VirtualClusterModelTest {
     @Test
     void createRouteFiltersShouldReturnEmptyListForRouteWithNoFilters() {
         // Given
-        var route = new RouteDescriptor("route-a", 0, new TargetCluster("broker:9092", Optional.empty()), null, List.of());
+        var route = new RouteDescriptor("route-a", 0, new TargetCluster("broker:9092", Optional.empty()), null, null, List.of());
         var model = new VirtualClusterModel("vc",
                 new DynamicRouting("myrouter", Map.of("route-a", route), mock(RouterChainFactory.class)),
                 false, false, EMPTY_FILTERS,
@@ -315,7 +315,7 @@ class VirtualClusterModelTest {
         var flakyConfig = new FlakyConfig(null, null, null, c -> {
         }, c -> onFilterClose.incrementAndGet());
         var filters = List.<NamedFilterDefinition> of(new NamedFilterDefinition("flaky", FlakyFactory.class.getName(), flakyConfig));
-        var routeDescriptor = new RouteDescriptor("r1", 0, new TargetCluster("bootstrap:9092", Optional.empty()), null, List.of());
+        var routeDescriptor = new RouteDescriptor("r1", 0, new TargetCluster("bootstrap:9092", Optional.empty()), null, null, List.of());
         var model = new VirtualClusterModel("vc",
                 new DynamicRouting("r1", Map.of("r1", routeDescriptor), rcf),
                 false, false, filters,

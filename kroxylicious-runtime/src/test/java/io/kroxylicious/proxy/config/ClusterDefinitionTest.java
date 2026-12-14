@@ -192,8 +192,8 @@ class ClusterDefinitionTest {
     void upstreamClusterModelsDerivedFromTheSameDefinitionShouldHaveIndependentBootstrapSelectionState() {
         // Given
         var def = new ClusterDefinition("c1", "broker1:9092,broker2:9092", null, new RoundRobinBootstrapSelectionStrategy(), null);
-        var first = UpstreamClusterModel.build(def.toTargetCluster(), null);
-        var second = UpstreamClusterModel.build(def.toTargetCluster(), null);
+        var first = UpstreamClusterModel.build(null, def.toTargetCluster(), null);
+        var second = UpstreamClusterModel.build(null, def.toTargetCluster(), null);
         first.bootstrapServer();
 
         // When

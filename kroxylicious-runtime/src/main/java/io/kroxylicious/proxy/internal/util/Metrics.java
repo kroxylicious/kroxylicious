@@ -56,6 +56,19 @@ public class Metrics {
     public static final String MECHANISM_LABEL = "mechanism";
     /** Label indicating whether a message was decoded by the proxy. */
     public static final String DECODED_LABEL = "decoded";
+    /** Label identifying the gateway a client connection was accepted on. */
+    public static final String GATEWAY_LABEL = "gateway";
+    /** Label identifying the target (upstream) cluster a connection relates to. */
+    public static final String TARGET_CLUSTER_LABEL = "target_cluster";
+    /** Label identifying the negotiated TLS protocol (e.g. {@code TLSv1.3}), or empty for plain-text connections. */
+    public static final String TLS_PROTOCOL_LABEL = "tls_protocol";
+    /** Label identifying the negotiated TLS cipher suite, or empty for plain-text connections. */
+    public static final String TLS_CIPHERSUITE_LABEL = "tls_ciphersuite";
+    /** Label identifying the negotiated TLS named group (e.g. {@code X25519MLKEM768}), or empty for plain-text connections. */
+    public static final String TLS_NAMED_GROUP_LABEL = "tls_named_group";
+
+    /** Value of the {@code target_cluster} label for the deprecated inline {@code targetCluster:}, which has no name. */
+    public static final String UNNAMED_INLINE_TARGET_CLUSTER = "unnamed_inline";
 
     // Hot-reload / lifecycle labels
     /** Label identifying the outcome of an operation (e.g. {@code success}, {@code failure}). */
@@ -80,6 +93,8 @@ public class Metrics {
     private static final String CLIENT_TO_PROXY_CONNECTION_BASE_METER_NAME = "kroxylicious_client_to_proxy_connections";
     private static final String CLIENT_TO_PROXY_DISCONNECTS_BASE_METER_NAME = "kroxylicious_client_to_proxy_disconnects";
     private static final String PROXY_TO_SERVER_CONNECTION_BASE_METER_NAME = "kroxylicious_proxy_to_server_connections";
+    private static final String CLIENT_TO_PROXY_OPENED_CONNECTION_BASE_METER_NAME = "kroxylicious_client_to_proxy_opened_connections";
+    private static final String PROXY_TO_SERVER_OPENED_CONNECTION_BASE_METER_NAME = "kroxylicious_proxy_to_server_opened_connections";
     private static final String KROXYLICIOUS_SERVER_TO_PROXY_READS_PAUSED_NAME = "kroxylicious_server_to_proxy_reads_paused";
     private static final String KROXYLICIOUS_CLIENT_TO_PROXY_READS_PAUSED_NAME = "kroxylicious_client_to_proxy_reads_paused";
     private static final String CLIENT_TO_PROXY_ACTIVE_CONNECTION_BASE_METER_NAME = "kroxylicious_client_to_proxy_active_connections";
@@ -242,7 +257,9 @@ public class Metrics {
      */
     public static MeterProvider<Counter> clientToProxyConnectionCounter(String clusterName, @Nullable Integer nodeId) {
         return buildCounterMeterProvider(CLIENT_TO_PROXY_CONNECTION_BASE_METER_NAME,
-                "Count of the number of times a connection is accepted from the clients.", clusterName,
+                "Deprecated: use kroxylicious_client_to_proxy_opened_connections_total instead. "
+                        + "Count of the number of times a connection is accepted from the clients.",
+                clusterName,
                 nodeId);
     }
 
@@ -286,9 +303,53 @@ public class Metrics {
      */
     public static MeterProvider<Counter> proxyToServerConnectionCounter(String clusterName, @Nullable Integer nodeId) {
         return buildCounterMeterProvider(PROXY_TO_SERVER_CONNECTION_BASE_METER_NAME,
-                "Count of the number of times a connection is made to the server from the proxy.",
+                "Deprecated: use kroxylicious_proxy_to_server_opened_connections_total instead. "
+                        + "Count of the number of times a connection is made to the server from the proxy.",
                 clusterName,
                 nodeId);
+    }
+
+    /**
+     * Counter of client connections opened with the proxy, tagged by virtual cluster, gateway, and the
+     * negotiated TLS parameters. For plain-text connections the three {@code tls_*} tags are empty.
+     *
+     * @param virtualCluster the virtual cluster name
+     * @param gateway the gateway the connection was accepted on
+     * @param tls the negotiated TLS parameters, or {@link NegotiatedTlsParameters#PLAINTEXT} for plain-text connections
+     * @return the counter
+     */
+    public static Counter clientToProxyOpenedConnectionCounter(String virtualCluster, String gateway, NegotiatedTlsParameters tls) {
+        return Counter.builder(CLIENT_TO_PROXY_OPENED_CONNECTION_BASE_METER_NAME)
+                .description("Count of client connections established with the proxy (after the TLS handshake for TLS connections), "
+                        + "labelled with the negotiated TLS parameters.")
+                .tag(VIRTUAL_CLUSTER_LABEL, virtualCluster)
+                .tag(GATEWAY_LABEL, gateway)
+                .tag(TLS_PROTOCOL_LABEL, tls.protocol())
+                .tag(TLS_CIPHERSUITE_LABEL, tls.cipherSuite())
+                .tag(TLS_NAMED_GROUP_LABEL, tls.namedGroup())
+                .register(globalRegistry);
+    }
+
+    /**
+     * Counter of proxy connections opened with a target cluster, tagged by virtual cluster, target cluster, and
+     * the negotiated TLS parameters. For plain-text connections the three {@code tls_*} tags are empty.
+     *
+     * @param virtualCluster the virtual cluster name
+     * @param targetCluster the target cluster name, or null for the deprecated inline {@code targetCluster:}
+     *                      (mapped to {@link #UNNAMED_INLINE_TARGET_CLUSTER})
+     * @param tls the negotiated TLS parameters, or {@link NegotiatedTlsParameters#PLAINTEXT} for plain-text connections
+     * @return the counter
+     */
+    public static Counter proxyToServerOpenedConnectionCounter(String virtualCluster, @Nullable String targetCluster, NegotiatedTlsParameters tls) {
+        return Counter.builder(PROXY_TO_SERVER_OPENED_CONNECTION_BASE_METER_NAME)
+                .description("Count of proxy connections established with target clusters (after the TLS handshake for TLS connections), "
+                        + "labelled with the negotiated TLS parameters.")
+                .tag(VIRTUAL_CLUSTER_LABEL, virtualCluster)
+                .tag(TARGET_CLUSTER_LABEL, targetCluster != null ? targetCluster : UNNAMED_INLINE_TARGET_CLUSTER)
+                .tag(TLS_PROTOCOL_LABEL, tls.protocol())
+                .tag(TLS_CIPHERSUITE_LABEL, tls.cipherSuite())
+                .tag(TLS_NAMED_GROUP_LABEL, tls.namedGroup())
+                .register(globalRegistry);
     }
 
     /**

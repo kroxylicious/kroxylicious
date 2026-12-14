@@ -7,6 +7,8 @@ package io.kroxylicious.proxy.internal;
 
 import java.util.Objects;
 
+import javax.net.ssl.SSLSession;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,6 +17,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.handler.ssl.SslHandler;
 import io.netty.handler.ssl.SslHandshakeCompletionEvent;
 
 import io.kroxylicious.proxy.tag.VisibleForTesting;
@@ -83,7 +86,7 @@ public class KafkaProxyBackendHandler extends ChannelInboundHandlerAdapter {
                 .addKeyValue("context", ctx)
                 .log("Channel active");
         if (!serverConnectionStateMachine.isUpstreamTls()) {
-            serverConnectionStateMachine.onServerActive();
+            serverConnectionStateMachine.onServerActive(null);
         }
         super.channelActive(ctx);
     }
@@ -102,7 +105,18 @@ public class KafkaProxyBackendHandler extends ChannelInboundHandlerAdapter {
     public void userEventTriggered(ChannelHandlerContext ctx, Object event) throws Exception {
         if (event instanceof SslHandshakeCompletionEvent sslEvt) {
             if (sslEvt.isSuccess()) {
-                serverConnectionStateMachine.onServerActive();
+                SslHandler sslHandler = ctx.pipeline().get(SslHandler.class);
+                SSLSession sslSession;
+                if (sslHandler != null) {
+                    sslSession = sslHandler.engine().getSession();
+                }
+                else {
+                    LOGGER.atWarn()
+                            .addKeyValue("channel", ctx.channel())
+                            .log("TLS handshake completed but no SslHandler was found in the pipeline; recording the connection without TLS details");
+                    sslSession = null;
+                }
+                serverConnectionStateMachine.onServerActive(sslSession);
             }
             else {
                 serverConnectionStateMachine.onServerException(sslEvt.cause());

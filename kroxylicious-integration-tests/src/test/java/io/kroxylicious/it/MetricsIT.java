@@ -60,6 +60,7 @@ import io.kroxylicious.testing.integration.config.MicrometerDefinitionBuilder;
 import io.kroxylicious.testing.integration.config.NamedFilterDefinitionBuilder;
 import io.kroxylicious.testing.integration.tester.KroxyliciousTester;
 import io.kroxylicious.testing.integration.tester.SimpleMetric;
+import io.kroxylicious.testing.integration.tester.SimpleMetricAssert;
 import io.kroxylicious.testing.kafka.api.KafkaCluster;
 import io.kroxylicious.testing.kafka.api.TerminationStyle;
 import io.kroxylicious.testing.kafka.common.BrokerCluster;
@@ -73,7 +74,17 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 
 import static io.kroxylicious.proxy.internal.util.Metrics.API_KEY_LABEL;
 import static io.kroxylicious.proxy.internal.util.Metrics.DECODED_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.GATEWAY_LABEL;
 import static io.kroxylicious.proxy.internal.util.Metrics.NODE_ID_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.TARGET_CLUSTER_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.TLS_CIPHERSUITE_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.TLS_NAMED_GROUP_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.TLS_PROTOCOL_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.VIRTUAL_CLUSTER_LABEL;
+import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.DEFAULT_CLUSTER_DEF_NAME;
+import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.DEFAULT_GATEWAY_NAME;
+import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.DEFAULT_VIRTUAL_CLUSTER;
+import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.OS_ASSIGNED_BOOTSTRAP;
 import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.defaultPortIdentifiesNodeGatewayBuilder;
 import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.defaultSniHostIdentifiesNodeGatewayBuilder;
 import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.proxy;
@@ -89,6 +100,9 @@ class MetricsIT {
 
     @TempDir
     private static Path certsDirectory;
+
+    private static final String CLIENT_TO_PROXY_OPENED_CONNECTIONS = "kroxylicious_client_to_proxy_opened_connections_total";
+    private static final String PROXY_TO_SERVER_OPENED_CONNECTIONS = "kroxylicious_proxy_to_server_opened_connections_total";
 
     private static final HostPort PORT_IDENTIFIES_BROKER_BOOTSTRAP = new HostPort("localhost", 9092);
     private static final String SNI_IDENTIFIES_BROKER_BASE_ADDRESS = IntegrationTestInetAddressResolverProvider.generateFullyQualifiedDomainName("sni");
@@ -580,6 +594,30 @@ class MetricsIT {
                                 .withUniqueMetric("kroxylicious_proxy_to_server_connections_total", Map.of(
                                         NODE_ID_LABEL, "0"))
                                 .value()
+                                .isGreaterThanOrEqualTo(1.0)),
+                argumentSet("labels client to proxy opened connection with gateway and empty tls for plaintext",
+                        (Consumer<List<SimpleMetric>>) metricList -> assertThat(metricList)
+                                .hasNoMetricMatching(CLIENT_TO_PROXY_OPENED_CONNECTIONS, Map.of()),
+                        (Consumer<List<SimpleMetric>>) metricList -> assertThat(metricList)
+                                .withUniqueMetric(CLIENT_TO_PROXY_OPENED_CONNECTIONS, Map.of(
+                                        VIRTUAL_CLUSTER_LABEL, DEFAULT_VIRTUAL_CLUSTER,
+                                        GATEWAY_LABEL, DEFAULT_GATEWAY_NAME,
+                                        TLS_PROTOCOL_LABEL, "",
+                                        TLS_CIPHERSUITE_LABEL, "",
+                                        TLS_NAMED_GROUP_LABEL, ""))
+                                .value()
+                                .isGreaterThanOrEqualTo(1.0)),
+                argumentSet("labels proxy to server opened connection with named target cluster and empty tls for plaintext",
+                        (Consumer<List<SimpleMetric>>) metricList -> assertThat(metricList)
+                                .hasNoMetricMatching(PROXY_TO_SERVER_OPENED_CONNECTIONS, Map.of()),
+                        (Consumer<List<SimpleMetric>>) metricList -> assertThat(metricList)
+                                .withUniqueMetric(PROXY_TO_SERVER_OPENED_CONNECTIONS, Map.of(
+                                        VIRTUAL_CLUSTER_LABEL, DEFAULT_VIRTUAL_CLUSTER,
+                                        TARGET_CLUSTER_LABEL, DEFAULT_CLUSTER_DEF_NAME,
+                                        TLS_PROTOCOL_LABEL, "",
+                                        TLS_CIPHERSUITE_LABEL, "",
+                                        TLS_NAMED_GROUP_LABEL, ""))
+                                .value()
                                 .isGreaterThanOrEqualTo(1.0)));
     }
 
@@ -887,6 +925,71 @@ class MetricsIT {
                                 .value()
                                 .isEqualTo(0.0);
                     });
+        }
+    }
+
+    @Test
+    void shouldLabelClientToProxyOpenedConnectionWithNegotiatedTlsParameters(Topic topic) throws Exception {
+        // Note that the KeytoolCertificateGenerator generates key stores that are PKCS12 format.
+        var downstreamCertificateGenerator = new KeytoolCertificateGenerator();
+        downstreamCertificateGenerator.generateSelfSignedCertificateEntry("test@kroxylicious.io", "localhost", "KI", "kroxylicious.io", null, null, "US");
+        var clientTrustStore = certsDirectory.resolve("client.truststore.jks");
+        downstreamCertificateGenerator.generateTrustStore(downstreamCertificateGenerator.getCertFilePath(), "client",
+                clientTrustStore.toAbsolutePath().toString());
+
+        // @formatter:off
+        var tlsGateway = defaultPortIdentifiesNodeGatewayBuilder(OS_ASSIGNED_BOOTSTRAP)
+                .withNewTls()
+                    .withNewKeyStoreKey()
+                        .withStoreFile(downstreamCertificateGenerator.getKeyStoreLocation())
+                        .withNewInlinePasswordStoreProvider(downstreamCertificateGenerator.getPassword())
+                    .endKeyStoreKey()
+                .endTls()
+                .build();
+        // @formatter:on
+
+        var config = configWithMetrics(cluster)
+                .editFirstVirtualCluster()
+                .withGateways(List.of(tlsGateway))
+                .endVirtualCluster();
+
+        // Given
+        try (var tester = kroxyliciousTester(config);
+                var managementClient = tester.getManagementClient();
+                var producer = tester.producer(Map.of(
+                        CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "SSL",
+                        SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG, clientTrustStore.toAbsolutePath().toString(),
+                        SslConfigs.SSL_TRUSTSTORE_PASSWORD_CONFIG, downstreamCertificateGenerator.getPassword()))) {
+
+            assertThat(managementClient.scrapeMetrics())
+                    .hasNoMetricMatching(CLIENT_TO_PROXY_OPENED_CONNECTIONS, Map.of());
+
+            // When
+            var future = producer.send(new ProducerRecord<>(topic.name(), "key", "value"));
+            assertThat(future).succeedsWithin(Duration.ofSeconds(10));
+
+            // Then
+            var clientOpened = assertThat(managementClient.scrapeMetrics())
+                    .withUniqueMetric(CLIENT_TO_PROXY_OPENED_CONNECTIONS, Map.of(
+                            VIRTUAL_CLUSTER_LABEL, DEFAULT_VIRTUAL_CLUSTER,
+                            GATEWAY_LABEL, DEFAULT_GATEWAY_NAME));
+            clientOpened.value().isGreaterThanOrEqualTo(1.0);
+            clientOpened.labels()
+                    .hasEntrySatisfying(TLS_PROTOCOL_LABEL, value -> assertThat(value).isNotEmpty())
+                    .hasEntrySatisfying(TLS_CIPHERSUITE_LABEL, value -> assertThat(value).isNotEmpty());
+            assertTlsNamedGroupLabel(clientOpened);
+        }
+    }
+
+    // On JDKs before 28 the SSLSession named-group API (JDK-8388519) is absent, so the proxy records
+    // "not_available"; from JDK 28 the negotiated group is available and non-empty.
+    private static void assertTlsNamedGroupLabel(SimpleMetricAssert metric) {
+        if (Runtime.version().feature() < 28) {
+            metric.labels().containsEntry(TLS_NAMED_GROUP_LABEL, "not_available");
+        }
+        else {
+            metric.labels().hasEntrySatisfying(TLS_NAMED_GROUP_LABEL,
+                    value -> assertThat(value).isNotEmpty().isNotEqualTo("not_available"));
         }
     }
 
