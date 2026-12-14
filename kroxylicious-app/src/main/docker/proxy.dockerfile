@@ -7,7 +7,7 @@
 #####
 # Stage 1: Establish clean ubi9-micro rootfs with its own RPM database
 #####
-FROM registry.access.redhat.com/ubi9/ubi-micro:9.9-1794478307@sha256:dbd325b96bcd432dd42816d31412bdf1dc0fb973b79ed310344bc23c76c068db AS base
+FROM registry.access.redhat.com/ubi9/ubi-micro:9.9-1796881716@sha256:9a20f9b755ac6d976f5259bc482b244d61afc340fd3b435f4465d5b4c7ba6d50 AS base
 
 #####
 # Stage 2: Install runtime dependencies into the ubi9-micro rootfs using dnf --installroot
@@ -62,7 +62,7 @@ RUN chmod +x ${TINI_DEST} \
 #####
 # Stage 3: Build the final container image on ubi9-micro base
 #####
-FROM registry.access.redhat.com/ubi9/ubi-micro:9.9-1794478307@sha256:dbd325b96bcd432dd42816d31412bdf1dc0fb973b79ed310344bc23c76c068db
+FROM registry.access.redhat.com/ubi9/ubi-micro:9.9-1796881716@sha256:9a20f9b755ac6d976f5259bc482b244d61afc340fd3b435f4465d5b4c7ba6d50
 
 ARG KROXYLICIOUS_VERSION
 ARG CONTAINER_USER_UID=185
