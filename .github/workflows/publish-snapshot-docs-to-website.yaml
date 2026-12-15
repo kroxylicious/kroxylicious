@@ -46,7 +46,7 @@ jobs:
           - 5000:5000
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -64,6 +64,9 @@ jobs:
 
       - name: Setup Java
         uses: $/.github/actions/common/setup-java
+
+      - name: 'Configure Maven offline releases'
+        uses: $/.github/actions/common/configure-maven-artifact-cache
 
       - name: Build and install BOM
         run: mvn clean install --projects :kroxylicious-bom
@@ -141,7 +144,7 @@ jobs:
     needs: build
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 

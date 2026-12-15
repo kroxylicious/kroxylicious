@@ -77,6 +77,10 @@ class TlsResolverHandler extends SniHandler {
                             var sslContext = gateway.getDownstreamSslContext()
                                     .orElseThrow(() -> new IllegalStateException("Virtual cluster %s does not provide SSL context".formatted(gateway)));
                             connectionInitializer.accept(ch, binding);
+                            LOGGER.atDebug()
+                                    .addKeyValue("channel", ch)
+                                    .addKeyValue("sniHostname", sniHostname)
+                                    .log("Endpoint binding resolved for TLS connection");
                             promise.setSuccess(sslContext);
                         }
                         catch (final Throwable t1) {

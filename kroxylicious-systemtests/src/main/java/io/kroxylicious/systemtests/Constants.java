@@ -24,6 +24,7 @@ public final class Constants {
     public static final String KROXYLICIOUS_NAMESPACE = "kroxylicious";
     public static final String KROXYLICIOUS_PROXY_SIMPLE_NAME = "simple";
     public static final String KROXYLICIOUS_INGRESS_CLUSTER_IP = "cluster-ip";
+    public static final String KROXYLICIOUS_INGRESS_LOAD_BALANCER = "load-balancer";
     public static final String KROXYLICIOUS_ENCRYPTION_FILTER_NAME = "encryption";
     public static final String KROXYLICIOUS_AUTHORIZATION_FILTER_NAME = "authorization";
     public static final String KROXYLICIOUS_SASL_INSPECTOR_FILTER_NAME = "sasl-inspector";

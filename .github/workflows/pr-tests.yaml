@@ -35,7 +35,7 @@ permissions:
 jobs:
   build_artifacts:
     if: github.event_name != 'merge_group'
-    uses: ./.github/workflows/build-kroxylicious-artifacts.yaml
+    uses: $/.github/workflows/build-kroxylicious-artifacts.yaml
 
   integration_test_pr:
     permissions:
@@ -43,7 +43,7 @@ jobs:
       actions: read   # download artifacts / list jobs of this run
     if: github.event_name != 'merge_group'
     needs: build_artifacts
-    uses: ./.github/workflows/integration-tests.yaml
+    uses: $/.github/workflows/integration-tests.yaml
 
   documentation_tests:
     permissions:
@@ -51,7 +51,7 @@ jobs:
       actions: read   # download artifacts of this run
     if: github.event_name != 'merge_group'
     needs: build_artifacts
-    uses: ./.github/workflows/documentation-tests.yml
+    uses: $/.github/workflows/documentation-tests.yml
 
   system_tests_pr:
     permissions:
@@ -61,7 +61,7 @@ jobs:
       pull-requests: read  # dorny/paths-filter
     if: github.event_name != 'merge_group'
     needs: build_artifacts
-    uses: ./.github/workflows/system-tests-pr.yaml
+    uses: $/.github/workflows/system-tests-pr.yaml
 
   pr_test_gate:
     runs-on: ubuntu-latest
@@ -72,7 +72,7 @@ jobs:
       actions: read
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
