@@ -329,7 +329,7 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.github\\/workflows\\/config\\/arch-matrix\\.json$/"
+        "/.github/workflows/config/arch-matrix.json/"
       ],
       "matchStrings": [
         "\"runs-on\":\\s*\"(?<depName>ubuntu)-(?<currentValue>\\d+\\.\\d+)\""
@@ -339,7 +339,7 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.github\\/workflows\\/config\\/arch-matrix\\.json$/"
+        "/.github/workflows/config/arch-matrix.json/"
       ],
       "matchStrings": [
         "\"runs-on\":\\s*\"ubuntu-(?<currentValue>\\d+\\.\\d+)-arm\""
@@ -351,7 +351,7 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.github\\/workflows\\/config\\/arch-matrix\\.json$/"
+        "/.github/workflows/config/arch-matrix.json/"
       ],
       "matchStrings": [
         "\"runs-on\":\\s*\"ubuntu-(?<currentValue>\\d+\\.\\d+)-ppc64le\""
@@ -363,7 +363,7 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.github\\/workflows\\/config\\/arch-matrix\\.json$/"
+        "/.github/workflows/config/arch-matrix.json/"
       ],
       "matchStrings": [
         "\"runs-on\":\\s*\"ubuntu-(?<currentValue>\\d+\\.\\d+)-s390x\""
