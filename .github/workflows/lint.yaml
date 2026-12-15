@@ -148,6 +148,7 @@ jobs:
             -DskipTests \
             -Derrorprone.skip=true \
             -Dmaven.gitcommitid.skip=true \
+            -Dmaven.source.skip=true \
             -Djapicmp.skip=true \
             -Dcheckstyle.skip=true \
             -Dformatter.skip=true \
