@@ -1,0 +1,4 @@
+title: "build(deps): bump org.junit:junit-bom from 5.14.4 to 5.14.5"
+type: build
+merge_requests:
+  - 5510

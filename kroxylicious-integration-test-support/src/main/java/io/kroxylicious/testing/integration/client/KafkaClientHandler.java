@@ -100,9 +100,21 @@ public class KafkaClientHandler extends ChannelInboundHandlerAdapter {
 
             while (queue.peek() != null) {
                 var msg = queue.removeFirst();
+                LOGGER.atDebug()
+                        .addKeyValue("channel", ctx.channel())
+                        .addKeyValue("apiKey", msg.apiKey())
+                        .addKeyValue("apiVersion", msg.apiVersion())
+                        .addKeyValue("clientCorrelationId", msg.correlationId())
+                        .log("Writing request");
                 ctx.writeAndFlush(msg).addListener(c -> {
                     var responseFuture = msg.getResponseFuture();
                     if (c.cause() != null) {
+                        LOGGER.atWarn()
+                                .addKeyValue("channel", ctx.channel())
+                                .addKeyValue("apiKey", msg.apiKey())
+                                .addKeyValue("clientCorrelationId", msg.correlationId())
+                                .setCause(c.cause())
+                                .log("Failed to write request");
                         // I/O failed etc
                         responseFuture.completeExceptionally(c.cause());
                     }

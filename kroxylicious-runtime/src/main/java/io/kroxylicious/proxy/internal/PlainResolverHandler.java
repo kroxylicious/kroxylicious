@@ -77,6 +77,9 @@ class PlainResolverHandler extends ChannelInboundHandlerAdapter {
     @Override
     public void channelActive(ChannelHandlerContext ctx) {
         Channel ch = ctx.channel();
+        LOGGER.atDebug()
+                .addKeyValue("channel", ch)
+                .log("Resolving endpoint binding for plain client connection");
         bindingResolver.resolve(ch, null)
                 .thenAccept(binding -> ch.eventLoop().execute(() -> onResolutionSucceeded(ctx, binding)))
                 .exceptionally(t -> {
@@ -87,6 +90,10 @@ class PlainResolverHandler extends ChannelInboundHandlerAdapter {
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
+        LOGGER.atTrace()
+                .addKeyValue("channel", ctx.channel())
+                .addKeyValue("messageType", msg.getClass().getSimpleName())
+                .log("Buffering read that arrived before binding resolution completed");
         pending.add(ReferenceCountUtil.retain(msg));
     }
 
@@ -120,6 +127,10 @@ class PlainResolverHandler extends ChannelInboundHandlerAdapter {
     @SuppressWarnings("java:S1181")
     private void onResolutionSucceeded(ChannelHandlerContext ctx, EndpointBinding binding) {
         Channel ch = ctx.channel();
+        LOGGER.atDebug()
+                .addKeyValue("channel", ch)
+                .addKeyValue("pendingCount", pending.size())
+                .log("Endpoint binding resolved, replaying buffered reads");
         try {
             connectionInitializer.accept(ch, binding);
             ctx.fireChannelActive();

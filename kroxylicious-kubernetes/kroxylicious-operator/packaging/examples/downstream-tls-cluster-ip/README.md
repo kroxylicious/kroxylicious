@@ -10,7 +10,7 @@ To try this example out:
 2. `cd` to this directory
 3. Apply cert-manager
    ```shell
-    kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.17.2/cert-manager.yaml
+    kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml
     kubectl wait deployment/cert-manager-webhook --for=condition=Available=True --timeout=300s -n cert-manager
     ```
 4. Apply the example
