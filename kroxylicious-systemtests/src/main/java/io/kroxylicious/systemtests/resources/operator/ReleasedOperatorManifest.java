@@ -86,12 +86,16 @@ public final class ReleasedOperatorManifest {
 
     private static void download(URI uri, Path target) {
         LOGGER.atInfo().addKeyValue("requestUrl", uri).addKeyValue("path", target).log("Downloading released operator manifest");
+        Path parent = target.toAbsolutePath().getParent();
+        if (parent == null) {
+            throw new IllegalArgumentException("Operator manifest target " + target + " has no parent directory");
+        }
         try (HttpClient client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .connectTimeout(TIMEOUT)
                 .build()) {
-            Files.createDirectories(target.toAbsolutePath().getParent());
-            Path tmp = Files.createTempFile(target.toAbsolutePath().getParent(), "operator-manifest", ".yaml.tmp");
+            Files.createDirectories(parent);
+            Path tmp = Files.createTempFile(parent, "operator-manifest", ".yaml.tmp");
             try {
                 HttpRequest request = HttpRequest.newBuilder(uri).timeout(TIMEOUT).GET().build();
                 HttpResponse<Path> response = client.send(request, HttpResponse.BodyHandlers.ofFile(tmp));
