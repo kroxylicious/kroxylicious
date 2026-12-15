@@ -24,7 +24,7 @@
         <java.test.version>21</java.test.version>
         <maven.exec.version>3.1.0</maven.exec.version>
         <maven.compiler.version>3.16.0</maven.compiler.version>
-        <maven.failsafe.version>3.6.0</maven.failsafe.version>
+        <maven.failsafe.version>3.6.1</maven.failsafe.version>
         <maven.surefire.version>3.6.1</maven.surefire.version>
         <maven-dependency-plugin.version>3.11.0</maven-dependency-plugin.version>
         <maven.compiler.parameters>true</maven.compiler.parameters>
@@ -48,13 +48,13 @@
         <freemarker.version>2.3.35</freemarker.version>
         <guava.version>33.8.0-jre</guava.version>
         <hamcrest.version>3.0</hamcrest.version>
-        <jackson.version>2.22.4</jackson.version>
+        <jackson.version>2.23.0</jackson.version>
         <re2j.version>1.8</re2j.version>
-        <junit.version>5.14.4</junit.version>
+        <junit.version>5.14.5</junit.version>
         <zstd-jni.version>1.6.0-1</zstd-jni.version>
         <kafka.version>4.3.2</kafka.version>
         <kafka.message-spec.version>4.3.2</kafka.message-spec.version>
-        <lz4-java.version>1.14.1</lz4-java.version>
+        <lz4-java.version>1.15.0</lz4-java.version>
         <snappy-java.version>1.1.10.12</snappy-java.version>
         <kroxy.extension.version>0.16.0</kroxy.extension.version>
         <log4j.version>2.26.1</log4j.version>
@@ -66,7 +66,7 @@
         <netty.io_uring.architecture>linux-x86_64</netty.io_uring.architecture>
         <netty.kqueue.architecture>osx-x86_64</netty.kqueue.architecture>
         <assertj-core.version>3.27.7</assertj-core.version>
-        <mockito.version>5.24.0</mockito.version>
+        <mockito.version>5.25.0</mockito.version>
         <micrometer.version>1.18.0</micrometer.version>
         <slf4j.version>2.0.20</slf4j.version>
         <sundr-builder-annotations.version>0.400.1</sundr-builder-annotations.version>
@@ -74,22 +74,22 @@
         <zjsonpatch.version>0.4.16</zjsonpatch.version>
         <moby-names-generator.version>20.10.1-r0</moby-names-generator.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
-        <apicurio-registry.version>3.3.5</apicurio-registry.version>
+        <apicurio-registry.version>3.3.6</apicurio-registry.version>
         <avro.version>1.12.2</avro.version>
         <protobuf-java.version>4.36.2</protobuf-java.version>
         <jose4j.version>0.9.7</jose4j.version>
 
         <!-- Test dependencies -->
-        <strimzi.version>1.3.0</strimzi.version>  <!-- when bumping strimzi, be sure to comment out the kafka.version override in the systemtest module's pom -->
+        <strimzi.version>1.3.1</strimzi.version>  <!-- when bumping strimzi, be sure to comment out the kafka.version override in the systemtest module's pom -->
         <kubernetes-client.version>7.9.0</kubernetes-client.version>
         <maven.core.version>3.10.0</maven.core.version>
         <awaitility.version>4.3.0</awaitility.version>
         <testcontainers.version>2.0.5</testcontainers.version>
-        <azure.security.keyvault.keys.version>4.11.3</azure.security.keyvault.keys.version>
+        <azure.security.keyvault.keys.version>4.13.0</azure.security.keyvault.keys.version>
         <azure.identity.version>1.19.0</azure.identity.version>
         <azure.core.version>1.61.0</azure.core.version>
         <azure.core.http.netty.version>1.17.0</azure.core.http.netty.version>
-        <lowkey.version>7.4.0</lowkey.version>
+        <lowkey.version>7.4.30</lowkey.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <netty-leak-detector-junit-extension.version>0.2.2</netty-leak-detector-junit-extension.version>
         <wiremock.version>3.13.2</wiremock.version>
@@ -100,9 +100,9 @@
         <opentest4j.version>1.3.0</opentest4j.version>
         <apache.httpclient.version>4.5.14</apache.httpclient.version>
         <apache.httpcore.version>4.4.16</apache.httpcore.version>
-        <logsquelcher.version>0.2.2</logsquelcher.version>
+        <logsquelcher.version>0.3.0</logsquelcher.version>
         <async-profiler.version>4.6</async-profiler.version>
-        <json-unit-assertj.version>6.4.0</json-unit-assertj.version>
+        <json-unit-assertj.version>6.4.1</json-unit-assertj.version>
 
         <!-- Error Prone -->
         <errorprone.version>2.53.0</errorprone.version>
@@ -971,7 +971,7 @@
                     <artifactId>jbang-maven-plugin</artifactId>
                     <version>0.0.8</version>
                     <configuration>
-                        <jbangVersion>0.143.0</jbangVersion>
+                        <jbangVersion>0.145.0</jbangVersion>
                     </configuration>
                 </plugin>
                 <plugin>
@@ -1059,7 +1059,7 @@
                 <plugin>
                     <groupId>com.github.siom79.japicmp</groupId>
                     <artifactId>japicmp-maven-plugin</artifactId>
-                    <version>0.27.0</version>
+                    <version>0.28.0</version>
                 </plugin>
 
                 <plugin>

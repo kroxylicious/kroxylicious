@@ -225,6 +225,21 @@ public final class KroxyliciousFilterTemplates {
     }
 
     /**
+     * Kroxylicious protocol logger filter builder.
+     *
+     * @param namespace the namespace
+     * @param filterName the filter name
+     * @return the kafka protocol filter builder
+     */
+    public static KafkaProtocolFilterBuilder kroxyliciousProtocolLoggerFilter(String namespace, String filterName) {
+        return baseFilterDeployment(namespace, filterName)
+                .withNewSpec()
+                .withType("io.kroxylicious.filter.protocollogger.ProtocolLogger")
+                .withConfigTemplate(Map.of())
+                .endSpec();
+    }
+
+    /**
      * Kroxylicious SASL termination filter builder for OAUTHBEARER mechanism.
      *
      * @param namespace the namespace
