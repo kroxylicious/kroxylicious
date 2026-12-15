@@ -43,7 +43,7 @@ jobs:
   create-release-branch:
     permissions:
       contents: write  # push the release branch when falling back to github.token
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
