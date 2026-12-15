@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - name: actionlint
         id: actionLint
-        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
         with:
           files: ".github/workflows/*.yml, .github/workflows/*.yaml"
           # .github/actions/**/*.yml shall be excluded as they are composite and not jobs.
@@ -61,11 +61,11 @@ jobs:
 
       # Reports all findings to code scanning (does not fail the job)
       - name: Report findings to code scanning
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
 
       # Fails the job on medium and higher findings
       - name: Check for medium and higher findings
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           advanced-security: false
           annotations: true

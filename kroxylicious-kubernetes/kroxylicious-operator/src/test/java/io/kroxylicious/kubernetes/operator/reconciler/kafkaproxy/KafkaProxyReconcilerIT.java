@@ -845,7 +845,7 @@ public class KafkaProxyReconcilerIT {
             assertThat(containers).hasSize(1).singleElement().satisfies(container -> {
                 assertThat(container.getName()).isEqualTo("proxy");
                 ContainerPort metricsPort = new ContainerPortBuilder().withContainerPort(9190).withName("management").withProtocol("TCP").build();
-                ContainerPort bootstrapContainerPort = createContainerPort(proxyListenPort, "shared-sni-port");
+                ContainerPort bootstrapContainerPort = createContainerPort(proxyListenPort, TestPortConstants.PLAIN_SNI_PORT_NAME);
                 assertThat(container.getPorts())
                         .containsExactlyInAnyOrder(
                                 metricsPort,

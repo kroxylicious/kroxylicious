@@ -45,9 +45,9 @@ import edu.umd.cs.findbugs.annotations.Nullable;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class NetworkingPlannerTest {
-    private static final SharedSniContainerPort PLAIN_SNI_PORT = new SharedSniContainerPort(TestPortConstants.PLAIN_SNI_PORT, "shared-sni-port");
+    private static final SharedSniContainerPort PLAIN_SNI_PORT = new SharedSniContainerPort(TestPortConstants.PLAIN_SNI_PORT, TestPortConstants.PLAIN_SNI_PORT_NAME);
     private static final SharedSniContainerPort PROXY_PROTOCOL_SNI_PORT = new SharedSniContainerPort(TestPortConstants.PROXY_PROTOCOL_SNI_PORT,
-            "shared-sni-proxy-protocol-port");
+            TestPortConstants.PROXY_PROTOCOL_SNI_PORT_NAME);
 
     private static final String PROXY_NAME = "my-proxy";
     private static final String CLUSTER_IP_INGRESS_NAME = "my-cluster-ip-ingress";

@@ -1,0 +1,4 @@
+title: "fix(operator): shorten proxy protocol SNI port name to meet K8s limit"
+type: fixed
+issues:
+  - 5461

@@ -5,16 +5,23 @@
  */
 package io.kroxylicious.it;
 
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.kafka.common.message.ApiVersionsRequestData;
 import org.apache.kafka.common.message.ApiVersionsResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
+import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.DockerClientFactory;
@@ -26,6 +33,7 @@ import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
 
 import io.github.nettyplus.leakdetector.junit.NettyLeakDetectorExtension;
+import io.github.sambarker.logsquelcher.LogSquelcherExtension;
 
 import io.kroxylicious.it.testplugins.ClientAddressRecordingFilter;
 import io.kroxylicious.it.testplugins.ClientAddressRecordingFilter.Observation;
@@ -57,8 +65,15 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
  * tests the same feature using a modified client that injects raw PROXY protocol bytes directly.
  */
 @ExtendWith(NettyLeakDetectorExtension.class)
+@ExtendWith(LogSquelcherExtension.class)
 @EnabledIf(value = "isDockerAvailable", disabledReason = "docker unavailable")
 class ProxyProtocolEndToEndIT {
+
+    @RegisterExtension
+    static final Log4j2LevelOverridingExtension LEVEL_OVERRIDE = new Log4j2LevelOverridingExtension(
+            Level.TRACE,
+            "io.kroxylicious.proxy.internal",
+            "io.kroxylicious.testing.integration.client");
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ProxyProtocolEndToEndIT.class);
 
@@ -104,14 +119,27 @@ class ProxyProtocolEndToEndIT {
 
                 // Then
                 var observation = ClientAddressRecordingFilter.observationFor(recorderId);
+                var clientAddress = (InetSocketAddress) observation.clientAddress();
+
+                if (isLinux()) {
+                    // On Linux the engine runs directly on this host's kernel, so the gateway address is
+                    // additionally verifiable as one of this host machine's own network interfaces (e.g.
+                    // docker0) - detectable from the test JVM itself, without needing to know the address
+                    // value up front. This doesn't generalise to macOS/Podman, where the engine runs inside
+                    // a VM and the gateway address belongs to a network interface the test JVM can't see.
+                    assertThat(clientAddress).isNotNull();
+                    assertThat(isLocalAddress(clientAddress.getAddress()))
+                            .as("PP source address (%s) should be one of this host's own network interfaces (the Docker bridge gateway)", clientAddress)
+                            .isTrue();
+                }
 
                 // The PP source is the original downstream client's IP as seen by Envoy. It varies by
-                // container runtime (Docker bridge gateway on Linux, libkrun VM address on macOS/Podman),
-                // so we assert it differs from Envoy's own container IP rather than pinning a value.
-                assertThat(observation)
-                        .extracting(Observation::clientAddress, type(InetSocketAddress.class))
+                // container runtime (Docker bridge gateway on Linux, libkrun/gvproxy VM address on
+                // macOS/Podman), so we assert it differs from Envoy's own container IP rather than
+                // pinning a value.
+                assertThat(clientAddress)
                         .extracting(InetSocketAddress::getHostString)
-                        .as("PP source address should be the original test-client IP as seen by Envoy, not Envoy's own container IP")
+                        .as("PP source address should differ from Envoy's own container IP")
                         .isNotEqualTo(envoyContainerIp);
 
                 // The PP destination is the downstream client's destination = Envoy's listener address.
@@ -139,6 +167,19 @@ class ProxyProtocolEndToEndIT {
     private static String getEnvoyContainerIp(GenericContainer<? extends GenericContainer<?>> envoy) {
         return envoy.getContainerInfo().getNetworkSettings().getNetworks()
                 .values().iterator().next().getIpAddress();
+    }
+
+    private static boolean isLinux() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("linux");
+    }
+
+    private static boolean isLocalAddress(InetAddress address) {
+        try {
+            return NetworkInterface.getByInetAddress(address) != null;
+        }
+        catch (SocketException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     // ---- helpers ----

@@ -1303,8 +1303,8 @@ public class ClientConnectionStateMachine {
     }
 
     private static boolean isMessageApiVersionsRequest(Object msg) {
-        return msg instanceof DecodedRequestFrame
-                && ((DecodedRequestFrame<?>) msg).apiKey() == ApiKeys.API_VERSIONS;
+        return msg instanceof DecodedRequestFrame<?> frame
+                && frame.apiKey() == ApiKeys.API_VERSIONS;
     }
 
     /**

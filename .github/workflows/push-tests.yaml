@@ -18,19 +18,19 @@ name: Run Tests For Main Branch
 
 on:
   push:
-    branches: [ main, 'release/**' ]
+    branches: [ main, 'release/**', 'epic/**' ]
 
 jobs:
   build_artifacts:
-    uses: ./.github/workflows/build-kroxylicious-artifacts.yaml
+    uses: $/.github/workflows/build-kroxylicious-artifacts.yaml
 
   integration_tests:
     needs: build_artifacts
-    uses: ./.github/workflows/integration-tests.yaml
+    uses: $/.github/workflows/integration-tests.yaml
 
   documentation_tests:
     needs: build_artifacts
-    uses: ./.github/workflows/documentation-tests.yml
+    uses: $/.github/workflows/documentation-tests.yml
 
   # JOB to run change detection to decide whether run the system tests
   changes_for_system_tests:
@@ -44,6 +44,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
         id: filter
         with:
@@ -62,10 +63,9 @@ jobs:
               - '!kroxylicious-docs**/**'
               - '!kroxylicious-integration-test**/**'
               - '!kroxylicious-*benchmarks/**'
-              - '!kroxylicious-test-images/**'
               - '!kroxylicious-wire-fidelity-tests/**'
 
   system_tests:
     needs: [build_artifacts,changes_for_system_tests]
     if: ${{ needs.changes_for_system_tests.outputs.systemtest == 'true' }}
-    uses: ./.github/workflows/system-tests-merge.yaml
+    uses: $/.github/workflows/system-tests-merge.yaml
