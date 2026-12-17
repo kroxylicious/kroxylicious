@@ -12,7 +12,7 @@ FROM registry.access.redhat.com/ubi9/ubi-micro:9.9-1797409667@sha256:1e9b608b3cc
 #####
 # Stage 2: Install runtime dependencies into the ubi9-micro rootfs using dnf --installroot
 #####
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9-1796881798@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74 AS builder
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9-1797412463@sha256:cdad2bb34938366adda32bf0577b401825b78c0f07bcf2bbd3242b684320a5eb AS builder
 
 ARG JAVA_VERSION=21
 ARG CONTAINER_USER=kroxylicious
