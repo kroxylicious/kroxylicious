@@ -203,10 +203,9 @@ class ProtocolLoggerFilterIT {
         }
 
         // Then
-        var events = allFilterEvents(capturedLogs);
-        assertThat(events)
+        assertThat(allFilterEvents(capturedLogs))
                 .isNotEmpty()
-                .allMatch(e -> e.getLevel() == Level.INFO);
+                .allSatisfy(event -> LoggingEventAssert.assertThat(event).hasLevel(Level.INFO));
     }
 
     @Test
