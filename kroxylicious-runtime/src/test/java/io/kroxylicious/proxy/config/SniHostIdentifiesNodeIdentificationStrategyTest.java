@@ -136,23 +136,25 @@ class SniHostIdentifiesNodeIdentificationStrategyTest {
 
     @ParameterizedTest
     @MethodSource("disallowedClusterNames")
-    void buildFailsIfReplacedClusterNameInBootstrapAddressCreatesInvalidUri(String clusterName) {
+    void buildFailsIfReplacedClusterNameInBootstrapAddressCreatesInvalidHostname(String clusterName) {
         SniHostIdentifiesNodeIdentificationStrategy strategy = new SniHostIdentifiesNodeIdentificationStrategy("$(virtualClusterName).boot.kafka:1234",
                 "broker-$(nodeId).kafka");
         assertThatThrownBy(() -> {
             strategy.buildStrategy(clusterName);
-        }).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Bootstrap address is not a valid URI: " + clusterName + ".boot.kafka:1234");
+        }).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("(virtualClusterName='" + clusterName + "')")
+                .hasMessageContaining("invalid hostname '" + clusterName + ".boot.kafka'");
     }
 
     @ParameterizedTest
     @MethodSource("disallowedClusterNames")
-    void buildFailsIfReplacedClusterNameInBrokerAddressPatternCreatesInvalidUri(String clusterName) {
+    void buildFailsIfReplacedClusterNameInBrokerAddressPatternCreatesInvalidHostname(String clusterName) {
         SniHostIdentifiesNodeIdentificationStrategy strategy = new SniHostIdentifiesNodeIdentificationStrategy("boot.kafka:1234",
                 "$(virtualClusterName).broker-$(nodeId).kafka");
         assertThatThrownBy(() -> {
             strategy.buildStrategy(clusterName);
         }).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Advertised broker address pattern did not produce a valid URI for test node 1: " + clusterName + ".broker-1.kafka:1234");
+                .hasMessageContaining("(virtualClusterName='" + clusterName + "')")
+                .hasMessageContaining("invalid hostname '" + clusterName + ".broker-0.kafka'");
     }
 
     @Test
@@ -237,6 +239,30 @@ class SniHostIdentifiesNodeIdentificationStrategyTest {
 
         assertThatThrownBy(() -> strategy.buildStrategy("cluster"))
                 .isInstanceOf(SniHostIdentifiesNodeIdentificationStrategy.UnresolvedHostException.class);
+    }
+
+    @Test
+    void shouldSkipGatewayWhenOnlyBrokerPatternContainsUnresolvedRoutePlaceholder() {
+        // Given
+        var config = new SniHostIdentifiesNodeIdentificationStrategy("bootstrap.kafka.example.com:9291", "one-$(nodeId).$(unresolvedRouteHost):443");
+
+        // When / Then
+        assertThatThrownBy(() -> config.buildStrategy("cluster"))
+                .isInstanceOf(SniHostIdentifiesNodeIdentificationStrategy.UnresolvedHostException.class)
+                .hasMessageContaining("broker address pattern");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "10.0.0.$(nodeId)", "[::$(nodeId)]" })
+    void shouldRejectBrokerPatternProducingIpAddressBecauseSniCarriesOnlyHostnames(String pattern) {
+        // Given
+        var config = new SniHostIdentifiesNodeIdentificationStrategy("bootstrap.kafka.example.com:9291", pattern);
+
+        // When / Then
+        assertThatThrownBy(() -> config.buildStrategy("cluster"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("advertisedBrokerAddressPattern")
+                .hasMessageContaining("SNI requires a hostname");
     }
 
     // AddressingSpec
@@ -480,6 +506,74 @@ class SniHostIdentifiesNodeIdentificationStrategyTest {
 
     private static BindingSpec buildBindingSpec(String bootstrap, String pattern) {
         return (BindingSpec) new SniHostIdentifiesNodeIdentificationStrategy(bootstrap, pattern).buildStrategy("cluster");
+    }
+
+    static Stream<Arguments> validHosts() {
+        return Stream.of(
+                argumentSet("ipv4 bootstrap", "10.0.0.1:9092", "broker-$(nodeId).kafka.example.com", "cluster"),
+                argumentSet("ipv6 bootstrap", "[::1]:9092", "broker-$(nodeId).kafka.example.com", "cluster"),
+                argumentSet("node id leading broker host", "boot.kafka.example.com:9092", "$(nodeId).kafka.example.com", "cluster"),
+                argumentSet("uppercase", "Boot.Kafka.EXAMPLE.com:9092", "Broker-$(nodeId).Kafka.EXAMPLE.com", "cluster"),
+                argumentSet("punycode", "xn--bcher-kva.example:9092", "broker-$(nodeId).xn--bcher-kva.example", "cluster"),
+                argumentSet("digit leading cluster name in bootstrap", "$(virtualClusterName)-bootstrap.example.com:9092", "broker-$(nodeId).example.com",
+                        "1cluster"),
+                argumentSet("digit leading cluster name in broker host", "bootstrap.example.com:9092", "$(virtualClusterName)-$(nodeId).example.com",
+                        "1cluster"),
+                argumentSet("label at the 63 character limit with node id 0", "boot.kafka:9092", "b".repeat(62) + "$(nodeId).kafka", "cluster"),
+                argumentSet("hostname at the 253 character limit with node id 0", "boot.kafka:9092", ("a".repeat(60) + ".").repeat(4) + "broker-1$(nodeId)",
+                        "cluster"),
+                // the startup check uses node id 0, so a label that only a long node id would push past 63 characters is accepted
+                argumentSet("label over 63 characters only with a 10 digit node id", "boot.kafka:9092", "b".repeat(54) + "$(nodeId).kafka", "cluster"),
+                argumentSet("hostname over 253 characters only with a 10 digit node id", "boot.kafka:9092",
+                        ("a".repeat(60) + ".").repeat(4) + "broker$(nodeId)", "cluster"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("validHosts")
+    void shouldAcceptValidHostnames(String bootstrap, String pattern, String clusterName) {
+        // Given
+        var config = new SniHostIdentifiesNodeIdentificationStrategy(bootstrap, pattern);
+
+        // When / Then
+        assertThatCode(() -> config.buildStrategy(clusterName)).doesNotThrowAnyException();
+    }
+
+    static Stream<Arguments> invalidBrokerHostPatterns() {
+        return Stream.of(
+                argumentSet("hyphen at end of label", "broker-$(nodeId)-.kafka.example.com", "broker-0-.kafka.example.com"),
+                argumentSet("empty label", "broker-$(nodeId)..kafka.example.com", "broker-0..kafka.example.com"),
+                argumentSet("underscore", "broker_$(nodeId).kafka.example.com", "broker_0.kafka.example.com"),
+                argumentSet("trailing dot", "broker-$(nodeId).kafka.example.com.", "broker-0.kafka.example.com."),
+                argumentSet("label over 63 characters", "b".repeat(63) + "$(nodeId).kafka", "b".repeat(63) + "0.kafka"),
+                argumentSet("hostname of 254 characters", ("a".repeat(60) + ".").repeat(4) + "broker-12$(nodeId)",
+                        ("a".repeat(60) + ".").repeat(4) + "broker-120"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidBrokerHostPatterns")
+    void shouldRejectPatternProducingInvalidBrokerHostname(String pattern, String expectedInvalidHost) {
+        // Given
+        var config = new SniHostIdentifiesNodeIdentificationStrategy("boot.kafka:9092", pattern);
+
+        // When / Then
+        assertThatThrownBy(() -> config.buildStrategy("cluster"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("advertisedBrokerAddressPattern")
+                .hasMessageContaining("invalid hostname '" + expectedInvalidHost + "'");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "boot..kafka:9092", "boot-.kafka:9092", "-boot.kafka:9092", "boot_strap.kafka:9092", "boot.kafka.:9092", "10.0.0.256:9092",
+            "10.0.0:9092", "[::g]:9092" })
+    void shouldRejectInvalidBootstrapHostname(String bootstrap) {
+        // Given
+        var config = new SniHostIdentifiesNodeIdentificationStrategy(bootstrap, "broker-$(nodeId).kafka");
+
+        // When / Then
+        assertThatThrownBy(() -> config.buildStrategy("cluster"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("bootstrapAddress")
+                .hasMessageContaining("invalid hostname '" + HostPort.parse(bootstrap).host() + "'");
     }
 
     private static AdvertisingSpec buildAdvertisingSpec(String bootstrap, String pattern, String cluster) {
