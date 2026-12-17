@@ -17,6 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeer;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeerBuilder;
+
 import io.kroxylicious.kubernetes.api.common.Condition;
 import io.kroxylicious.kubernetes.api.common.Protocol;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
@@ -26,6 +29,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicyBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicySpec;
+import io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxyingressspec.loadbalancer.Service;
 import io.kroxylicious.kubernetes.operator.informer.SharedInformerManager;
 import io.kroxylicious.kubernetes.operator.reconciler.kafkaproxyingress.KafkaProxyIngressReconciler;
 import io.kroxylicious.testing.operator.ClusterUser;
@@ -177,6 +181,41 @@ class KafkaProxyNetworkPolicyReconcilerIT {
         });
     }
 
+    @Test
+    void shouldRejectIpBlockExceptOnLoadBalancerIngress() {
+        // Given
+        String suffix = uniqueSuffix();
+        String proxyName = "proxy-" + suffix;
+        String ingressName = "lb-ingress-" + suffix;
+        String policyName = "policy-" + suffix;
+        clusterUser.create(kafkaProxy(proxyName));
+        clusterUser.create(loadBalancerIngress(ingressName, proxyName));
+        NetworkPolicyPeer peer = new NetworkPolicyPeerBuilder()
+                .withNewIpBlock()
+                .withCidr("203.0.113.0/24")
+                .withExcept(List.of("203.0.113.128/25"))
+                .endIpBlock()
+                .build();
+
+        // When
+        clusterUser.create(networkPolicy(policyName, proxyName, List.of(peer), ingressName));
+
+        // Then
+        AWAIT.alias("IpBlockExceptRejected").untilAsserted(() -> {
+            KafkaProxyNetworkPolicy policy = clusterUser.get(KafkaProxyNetworkPolicy.class, policyName);
+            assertThat(policy).isNotNull();
+            var statusAssert = KafkaProxyNetworkPolicyStatusAssert.assertThat(policy.getStatus());
+            statusAssert.conditionList().singleOfType(Condition.Type.Accepted)
+                    .isAcceptedFalse(Condition.REASON_INVALID,
+                            "A KafkaProxyNetworkPolicy targeting a KafkaProxyIngress with spec.loadBalancer cannot use ipBlock.except.");
+            var entry = statusAssert.kafkaProxyIngresses().singleElement(AssertFactory.kafkaProxyNetworkPolicyIngress());
+            entry.hasIngressRefName(ingressName);
+            entry.conditionList().singleOfType(Condition.Type.Accepted)
+                    .isAcceptedFalse(Condition.REASON_INVALID,
+                            "A KafkaProxyNetworkPolicy targeting a KafkaProxyIngress with spec.loadBalancer cannot use ipBlock.except.");
+        });
+    }
+
     private void assertAccepted(String policyName, String ingressName) {
         AWAIT.alias("PolicyAccepted").untilAsserted(() -> {
             KafkaProxyNetworkPolicy policy = clusterUser.get(KafkaProxyNetworkPolicy.class, policyName);
@@ -235,7 +274,33 @@ class KafkaProxyNetworkPolicyReconcilerIT {
         // @formatter:on
     }
 
+    private static KafkaProxyIngress loadBalancerIngress(String ingressName, String proxyName) {
+        // @formatter:off
+        return new KafkaProxyIngressBuilder()
+                .withNewMetadata()
+                    .withName(ingressName)
+                .endMetadata()
+                .withNewSpec()
+                    .withNewLoadBalancer()
+                        .withBootstrapAddress("bootstrap.example.com")
+                        .withAdvertisedBrokerAddressPattern("broker-$(nodeId).example.com")
+                        .withNewService()
+                            .withExternalTrafficPolicy(Service.ExternalTrafficPolicy.LOCAL)
+                        .endService()
+                    .endLoadBalancer()
+                    .withNewProxyRef()
+                        .withName(proxyName)
+                    .endProxyRef()
+                .endSpec()
+                .build();
+        // @formatter:on
+    }
+
     private static KafkaProxyNetworkPolicy networkPolicy(String name, String proxyName, String... ingressNames) {
+        return networkPolicy(name, proxyName, List.of(), ingressNames);
+    }
+
+    private static KafkaProxyNetworkPolicy networkPolicy(String name, String proxyName, List<NetworkPolicyPeer> peers, String... ingressNames) {
         // @formatter:off
         var builder = new KafkaProxyNetworkPolicyBuilder()
                 .withNewMetadata()
@@ -262,7 +327,7 @@ class KafkaProxyNetworkPolicyReconcilerIT {
                     .withNewIngressRef()
                     .withName(ingressName)
                     .endIngressRef()
-                    .withAllowIngressFrom(List.of())
+                    .withAllowIngressFrom(peers)
                     .endKafkaProxyIngress()
                     .endSpec();
         }

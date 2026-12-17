@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+import io.fabric8.kubernetes.api.model.networking.v1.IPBlock;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeer;
 
 import io.kroxylicious.kubernetes.api.common.Condition;
@@ -203,9 +204,46 @@ public final class PolicyTargets {
         return peers.stream().anyMatch(peer -> peer.getIpBlock() != null);
     }
 
-    static List<NetworkPolicyPeer> declaredPeers(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy, KafkaProxyIngress ingress) {
+    /**
+     * Returns true if any of the given peers is an {@code ipBlock} peer using {@code except}.
+     *
+     * @param peers the peers to inspect
+     * @return true if at least one peer excludes CIDRs
+     */
+    public static boolean hasIpBlockExcept(List<NetworkPolicyPeer> peers) {
+        return peers.stream()
+                .map(NetworkPolicyPeer::getIpBlock)
+                .filter(Objects::nonNull)
+                .map(IPBlock::getExcept)
+                .filter(Objects::nonNull)
+                .anyMatch(except -> !except.isEmpty());
+    }
+
+    /**
+     * Returns true if any of the given peers is neither a selector peer nor an {@code ipBlock} peer.
+     * Such a peer would match everything, which is not expressible for a mechanism such as
+     * {@code clusterIP} that only accepts pod and namespace selectors.
+     *
+     * @param peers the peers to inspect
+     * @return true if at least one peer has no selectors and no {@code ipBlock}
+     */
+    public static boolean hasPeerWithoutSelectors(List<NetworkPolicyPeer> peers) {
+        return peers.stream().anyMatch(peer -> peer.getIpBlock() == null
+                && peer.getNamespaceSelector() == null
+                && peer.getPodSelector() == null);
+    }
+
+    /**
+     * Returns the peers declared for the given ingress, or an empty list if it has no entry.
+     *
+     * @param kafkaProxyNetworkPolicy the policy
+     * @param ingress the ingress
+     * @return the declared peers
+     */
+    public static List<NetworkPolicyPeer> declaredPeers(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy, KafkaProxyIngress ingress) {
         return findEntry(kafkaProxyNetworkPolicy, ingress)
                 .map(KafkaProxyIngresses::getAllowIngressFrom)
+                .map(peers -> peers == null ? List.<NetworkPolicyPeer> of() : peers)
                 .orElse(List.of());
     }
 

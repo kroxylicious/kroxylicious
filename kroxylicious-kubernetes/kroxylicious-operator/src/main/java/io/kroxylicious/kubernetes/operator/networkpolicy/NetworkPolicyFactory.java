@@ -137,6 +137,17 @@ public final class NetworkPolicyFactory {
      * @throws IllegalArgumentException if {@code ports} is empty
      */
     public static List<NetworkPolicyIngressRule> allowAllIngressRules(Iterable<Integer> ports) {
+        return List.of(new NetworkPolicyIngressRuleBuilder().withPorts(tcpPorts(ports)).build());
+    }
+
+    /**
+     * Builds TCP {@code NetworkPolicyPort}s for the given port numbers, preserving their order.
+     *
+     * @param ports the port numbers, which must not be empty
+     * @return the policy ports
+     * @throws IllegalArgumentException if {@code ports} is empty
+     */
+    public static List<NetworkPolicyPort> tcpPorts(Iterable<Integer> ports) {
         List<NetworkPolicyPort> policyPorts = new ArrayList<>();
         for (Integer port : ports) {
             policyPorts.add(new NetworkPolicyPortBuilder()
@@ -145,11 +156,11 @@ public final class NetworkPolicyFactory {
                     .build());
         }
         if (policyPorts.isEmpty()) {
-            // An ingress with no known ports is a bug: emitting a rule with no ports would allow
-            // every port, which is the opposite of what the caller intended.
-            throw new IllegalArgumentException("an allow-all ingress rule requires at least one port");
+            // A policy rule with no ports would allow every port, which is the opposite of what
+            // the caller intended. An ingress with no known ports is a bug.
+            throw new IllegalArgumentException("at least one port is required");
         }
-        return List.of(new NetworkPolicyIngressRuleBuilder().withPorts(policyPorts).build());
+        return policyPorts;
     }
 
     /**

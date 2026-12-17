@@ -53,6 +53,7 @@ import io.kroxylicious.kubernetes.operator.ResourcesUtil;
 import io.kroxylicious.kubernetes.operator.model.ProxyModel;
 import io.kroxylicious.kubernetes.operator.model.networking.ClusterIngressNetworkingModel;
 import io.kroxylicious.kubernetes.operator.model.networking.ProxyNetworkingModel;
+import io.kroxylicious.kubernetes.operator.networkpolicy.IngressPolicyTarget;
 import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyConstants;
 import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyFactory;
 import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyInputHash;
@@ -225,11 +226,29 @@ public class NetworkPolicyDependentResource
                             .toList();
 
                     Optional<KafkaProxyIngresses> entry = policy.flatMap(p -> PolicyTargets.findEntry(p, ingress));
-                    if (entry.isPresent() && declaredIngressEntryIsValid(policy.get(), ingress)) {
-                        // TODO(pr-4/pr-5): generate the rules declared for this ingress.
-                        // Until then a valid declared entry produces no policy rather than a
-                        // policy built from rules the user did not declare.
-                        return;
+                    if (entry.isPresent()) {
+                        Optional<PolicyTarget<KafkaProxyIngress>> target = declaredIngressTarget(policy.get(), ingress);
+                        if (target.isPresent() && target.get() instanceof IngressPolicyTarget ingressTarget) {
+                            // Generation and validation share one decision: a valid entry is the
+                            // only source of declared rules. An empty rule list denies ingress.
+                            Optional<List<NetworkPolicyIngressRule>> rules = ingressTarget.ingressRules(policy.get(), ports);
+                            if (rules.isPresent()) {
+                                result.add(new PlannedNetworkPolicy("KafkaProxyIngress", ResourcesUtil.name(ingress),
+                                        NetworkPolicyFactory.ingressPolicy(primary,
+                                                NetworkPolicyNaming.ingressPolicyName(ingress),
+                                                ingress,
+                                                NetworkPolicyConstants.PolicyOrigin.USER_SPECIFIED,
+                                                inputHash,
+                                                rules.get())));
+                                return;
+                            }
+                        }
+                        // A valid entry whose mechanism does not generate a policy yet must not
+                        // silently acquire the fallback either. Invalid entries fall through to
+                        // the default rather than generating rules which failed validation.
+                        if (target.isPresent()) {
+                            return;
+                        }
                     }
                     // An invalid entry falls back to the default rather than generating a
                     // policy from rules which failed validation.
@@ -302,9 +321,12 @@ public class NetworkPolicyDependentResource
                 });
     }
 
-    private static boolean declaredIngressEntryIsValid(KafkaProxyNetworkPolicy policy, KafkaProxyIngress ingress) {
+    private static Optional<PolicyTarget<KafkaProxyIngress>> declaredIngressTarget(KafkaProxyNetworkPolicy policy, KafkaProxyIngress ingress) {
         PolicyTarget<KafkaProxyIngress> target = PolicyTargets.targetForIngress(ingress, proxyRefName(policy), "spec.kafkaProxyIngresses");
-        return target.validateRefsResolved(policy).isEmpty() && target.validateAccepted(policy).isEmpty();
+        if (target.validateRefsResolved(policy).isEmpty() && target.validateAccepted(policy).isEmpty()) {
+            return Optional.of(target);
+        }
+        return Optional.empty();
     }
 
     private static boolean declaredServiceEntryIsValid(KafkaProxyNetworkPolicy policy, KafkaService service, Set<String> reachableServiceNames) {

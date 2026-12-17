@@ -18,8 +18,10 @@ import io.javaoperatorsdk.operator.processing.dependent.kubernetes.CRUDKubernete
 import io.javaoperatorsdk.operator.processing.dependent.kubernetes.KubernetesDependent;
 
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.VirtualKafkaCluster;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
+import io.kroxylicious.kubernetes.operator.networkpolicy.LoadBalancerIngressPolicyTarget;
 import io.kroxylicious.kubernetes.operator.resolver.ClusterResolutionResult;
 
 import static io.kroxylicious.kubernetes.operator.ResourcesUtil.toByNameMap;
@@ -63,8 +65,11 @@ public class ClusterServiceDependentResource
                 .map(ResourcesUtil::name)
                 .collect(Collectors.toSet());
 
+        KafkaProxyNetworkPolicy policy = kafkaProxyContext.policy();
         return model.networkingModel()
-                .services(primary, cluster -> validClusterNames.contains(ResourcesUtil.name(cluster)))
+                .services(primary,
+                        cluster -> validClusterNames.contains(ResourcesUtil.name(cluster)),
+                        ingress -> LoadBalancerIngressPolicyTarget.loadBalancerSourceRanges(policy, ingress))
                 .collect(toByNameMap());
     }
 

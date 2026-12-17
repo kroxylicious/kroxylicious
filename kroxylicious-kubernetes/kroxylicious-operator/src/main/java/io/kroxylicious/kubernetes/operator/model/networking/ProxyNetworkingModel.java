@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -68,16 +69,22 @@ public record ProxyNetworkingModel(List<ClusterNetworkingModel> clusterNetworkin
      * The model deliberately retains broken clusters (so their ports stay stable if they are healed), so the
      * caller supplies {@code clusterHasValidNetworking} to exclude them; broken clusters must not contribute a
      * Service or any ports or bootstrap entries to one.
+     * <p>
+     * {@code spec.loadBalancerSourceRanges} is set on each shared {@code LoadBalancer} Service from the supplied
+     * allowlist function.
      *
      * @param primary the owning KafkaProxy
      * @param clusterHasValidNetworking predicate selecting the clusters whose models should contribute Services
+     * @param loadBalancerSourceRanges computes the source ranges for a {@code loadBalancer} ingress
      * @return a stream of all Services for the selected clusters
      */
-    public Stream<Service> services(KafkaProxy primary, Predicate<VirtualKafkaCluster> clusterHasValidNetworking) {
+    public Stream<Service> services(KafkaProxy primary,
+                                    Predicate<VirtualKafkaCluster> clusterHasValidNetworking,
+                                    Function<KafkaProxyIngress, List<String>> loadBalancerSourceRanges) {
         Stream<Service> exclusiveServiceStream = clusterNetworkingModels.stream()
                 .filter(clusterNetworkingModel -> clusterHasValidNetworking.test(clusterNetworkingModel.cluster()))
                 .flatMap(ClusterNetworkingModel::services);
-        return Stream.concat(exclusiveServiceStream, buildCoalescedServices(primary, clusterHasValidNetworking));
+        return Stream.concat(exclusiveServiceStream, buildCoalescedServices(primary, clusterHasValidNetworking, loadBalancerSourceRanges));
     }
 
     /**
@@ -91,7 +98,9 @@ public record ProxyNetworkingModel(List<ClusterNetworkingModel> clusterNetworkin
      * @param clusterHasValidNetworking predicate selecting the clusters whose models should contribute to the Services
      * @return a stream of shared LoadBalancer Services, one per referenced loadBalancer ingress
      */
-    private Stream<Service> buildCoalescedServices(KafkaProxy primary, Predicate<VirtualKafkaCluster> clusterHasValidNetworking) {
+    private Stream<Service> buildCoalescedServices(KafkaProxy primary,
+                                                   Predicate<VirtualKafkaCluster> clusterHasValidNetworking,
+                                                   Function<KafkaProxyIngress, List<String>> loadBalancerSourceRanges) {
         // Group the per-(cluster, ingress) models by ingress name so that each ingress gets one Service.
         Map<String, List<LoadBalancerClusterIngressNetworkingModel>> modelsByIngressName = clusterNetworkingModels.stream()
                 .filter(clusterNetworkingModel -> clusterHasValidNetworking.test(clusterNetworkingModel.cluster()))
@@ -102,7 +111,7 @@ public record ProxyNetworkingModel(List<ClusterNetworkingModel> clusterNetworkin
                 .collect(Collectors.groupingBy(ingressModel -> name(ingressModel.ingress())));
 
         return modelsByIngressName.values().stream()
-                .flatMap(ingressModels -> buildCoalescedServiceForIngress(primary, ingressModels).stream());
+                .flatMap(ingressModels -> buildCoalescedServiceForIngress(primary, ingressModels, loadBalancerSourceRanges).stream());
     }
 
     /**
@@ -115,7 +124,9 @@ public record ProxyNetworkingModel(List<ClusterNetworkingModel> clusterNetworkin
      * @throws IllegalArgumentException if the models do not all reference the same {@code KafkaProxyIngress}
      *         or do not all agree on the shared SNI target port
      */
-    private static Optional<Service> buildCoalescedServiceForIngress(KafkaProxy primary, List<LoadBalancerClusterIngressNetworkingModel> ingressModels) {
+    private static Optional<Service> buildCoalescedServiceForIngress(KafkaProxy primary,
+                                                                     List<LoadBalancerClusterIngressNetworkingModel> ingressModels,
+                                                                     Function<KafkaProxyIngress, List<String>> loadBalancerSourceRanges) {
         List<Integer> loadBalancerPorts = ingressModels.stream()
                 .flatMap(LoadBalancerClusterIngressNetworkingModel::requiredClientFacingPorts)
                 .distinct()
@@ -154,6 +165,12 @@ public record ProxyNetworkingModel(List<ClusterNetworkingModel> clusterNetworkin
             if (serviceCr.getAllocateLoadBalancerNodePorts() != null) {
                 serviceSpecBuilder = serviceSpecBuilder.withAllocateLoadBalancerNodePorts(serviceCr.getAllocateLoadBalancerNodePorts());
             }
+        }
+        List<String> sourceRanges = loadBalancerSourceRanges.apply(ingress);
+        if (!sourceRanges.isEmpty()) {
+            // The pod-level NetworkPolicy and the Service's source ranges are derived from the
+            // same declared CIDRs, so they can never disagree.
+            serviceSpecBuilder = serviceSpecBuilder.withLoadBalancerSourceRanges(sourceRanges);
         }
         boolean nodePortsAllocated = serviceCr == null
                 || Optional.ofNullable(serviceCr.getAllocateLoadBalancerNodePorts()).orElse(true);

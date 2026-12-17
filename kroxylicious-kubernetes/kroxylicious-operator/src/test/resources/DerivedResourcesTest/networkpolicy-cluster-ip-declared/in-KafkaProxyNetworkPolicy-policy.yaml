@@ -1,0 +1,31 @@
+#
+# Copyright Kroxylicious Authors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+---
+kind: KafkaProxyNetworkPolicy
+apiVersion: kroxylicious.io/v1alpha1
+metadata:
+  name: policy
+  namespace: proxy-ns
+  generation: 1
+  uid: 00000000-0000-0000-0000-000000000006
+spec:
+  defaultIngress: deny-all
+  defaultEgress: deny-all
+  kafkaProxy:
+    proxyRef:
+      name: minimal
+    allowEgressToClusterDns: false
+    allowIngressForMetrics: []
+  kafkaProxyIngresses:
+    - ingressRef:
+        name: cluster-ip
+      allowIngressFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: clients
+  kafkaServices: []
+  kafkaProtocolFilters: []
