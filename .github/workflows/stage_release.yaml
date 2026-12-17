@@ -61,11 +61,10 @@ jobs:
           egress-policy: audit
 
       - name: 'Check out repository'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # zizmor: ignore[artipacked] stage-release.sh pushes the release branches
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.inputs.branch }}
-          token: ${{ secrets.KROXYLICIOUS_RELEASE_TOKEN }}
-          persist-credentials: true
+          persist-credentials: false
 
       - name: 'Check team membership'
         if: ${{ github.repository == 'kroxylicious/kroxylicious' }}
@@ -139,24 +138,46 @@ jobs:
           SONATYPE_TOKEN_USERNAME: ${{ vars.KROXYLICIOUS_SONATYPE_TOKEN_USERNAME }}
           SONATYPE_TOKEN_PASSWORD: ${{ secrets.KROXYLICIOUS_SONATYPE_TOKEN_PASSWORD }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.KROXYLICIOUS_RELEASE_PRIVATE_KEY_PASSPHRASE }}
-          GH_TOKEN: ${{ secrets.KROXYLICIOUS_RELEASE_TOKEN }} # For the gh cmd line tool used by stage-release.sh
+          RELEASE_VERSION: ${{ inputs.release-version }}
+          DEVELOPMENT_VERSION: ${{ inputs.development-version }}
+          RELEASE_BRANCH: ${{ inputs.branch }}
         run: |
           SIGNING_KEY_SHORT_NAME=$(gpg --list-public-keys --keyid-format short --with-colons | awk -F: '/^pub:/ {print $5}' | head -n 1)
-          ./scripts/stage-release.sh -k "${SIGNING_KEY_SHORT_NAME}" \
-                                     -v ${{ github.event.inputs.release-version }} \
-                                     -n ${{ github.event.inputs.development-version }} \
-                                     -b ${{ github.event.inputs.branch }} \
-                                     -w ${{ env.WORK_BRANCH }} \
-                                     -l ${{ env.RELCAND_ID_LABEL }} \
-                                     -c "${{ github.server_url }}/${{ github.repository }}"
+          ./scripts/stage-release.sh -P -k "${SIGNING_KEY_SHORT_NAME}" \
+                                     -v "${RELEASE_VERSION}" \
+                                     -n "${DEVELOPMENT_VERSION}" \
+                                     -b "${RELEASE_BRANCH}" \
+                                     -w "${WORK_BRANCH}" \
+                                     -c "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
           # Deployment id is the id known to Central Publishing Portal
           echo "DEPLOYMENT_ID=$(cat DEPLOYMENT.ID)" >> "$GITHUB_ENV"
+
+      - name: 'Push release branches and create PR'
+        env:
+          GH_TOKEN: ${{ secrets.KROXYLICIOUS_RELEASE_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.release-version }}
+          DEVELOPMENT_VERSION: ${{ inputs.development-version }}
+          RELEASE_BRANCH: ${{ inputs.branch }}
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_1: '!f() { [ "$1" != get ] || printf "username=x-access-token\npassword=%s\n" "${GH_TOKEN}"; }; f'
+        run: |
+          git push origin "${WORK_BRANCH}-rel" "${WORK_BRANCH}"
+          git branch -D "${WORK_BRANCH}-rel" "${WORK_BRANCH}" || true
+          gh pr create --head "${WORK_BRANCH}" \
+                       --base "${RELEASE_BRANCH}" \
+                       --title "Kroxylicious release version ${RELEASE_VERSION} development version ${DEVELOPMENT_VERSION}" \
+                       --body "Release version ${RELEASE_VERSION}" \
+                       --repo "${GITHUB_REPOSITORY}" \
+                       --label "${RELCAND_ID_LABEL}"
 
       - name: 'Build and verify release container images'
         env:
           GH_TOKEN: ${{ secrets.KROXYLICIOUS_RELEASE_TOKEN }}
         run: |
-          # The release branch (rel) was pushed by stage-release.sh and carries exactly the
+          # The release branch (rel) carries exactly the
           # release commit.  We dispatch build-kroxylicious-container-images.yaml on this branch
           # so images are built from the release version and tagged commit-<sha> (no version tag
           # until promote).
@@ -358,7 +379,7 @@ jobs:
 
       - name: 'Comment on PR to prompt next phase of the release'
         env:
-          GH_TOKEN: ${{ secrets.KROXYLICIOUS_RELEASE_TOKEN }} # For the gh cmd line tool used by stage-release.sh
+          GH_TOKEN: ${{ secrets.KROXYLICIOUS_RELEASE_TOKEN }}
           RELEASE_BRANCH: ${{ inputs.branch }}
         run: |
           export REPO="https://central.sonatype.com/api/v1/publisher/deployment/${{ env.DEPLOYMENT_ID }}/download"

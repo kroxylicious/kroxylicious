@@ -28,7 +28,7 @@ jobs:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-26.04
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -63,11 +63,10 @@ jobs:
 
       - name: 'Check out repository'
         if: env.CHANGELOG_TOKEN_SET == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # zizmor: ignore[artipacked] pushes the changelog commit to the PR branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.head_ref }}
-          token: ${{ secrets.KROXYLICIOUS_CHANGELOG_TOKEN }}
-          persist-credentials: true
+          persist-credentials: false
 
       - name: 'Check whether changelog entry is needed'
         if: env.CHANGELOG_TOKEN_SET == 'true'
@@ -113,6 +112,12 @@ jobs:
         if: env.CHANGELOG_TOKEN_SET == 'true' && env.SKIP_ENTRY == 'true'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          CHANGELOG_TOKEN: ${{ secrets.KROXYLICIOUS_CHANGELOG_TOKEN }}
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_1: '!f() { [ "$1" != get ] || printf "username=x-access-token\npassword=%s\n" "${CHANGELOG_TOKEN}"; }; f'
         run: |
           PADDED_PR=$(printf '%05d' "${PR_NUMBER}")
           ENTRY="changelog/unreleased/${PADDED_PR}-dependency-update.yaml"
@@ -131,6 +136,12 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+          CHANGELOG_TOKEN: ${{ secrets.KROXYLICIOUS_CHANGELOG_TOKEN }}
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_1: '!f() { [ "$1" != get ] || printf "username=x-access-token\npassword=%s\n" "${CHANGELOG_TOKEN}"; }; f'
         run: |
           PADDED_PR=$(printf '%05d' "${PR_NUMBER}")
           ENTRY="changelog/unreleased/${PADDED_PR}-dependency-update.yaml"

@@ -47,12 +47,11 @@ jobs:
           egress-policy: audit
 
       - name: 'Check out repository'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # zizmor: ignore[artipacked] open-release-branch.sh pushes the new release branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           fetch-tags: true
-          token: ${{ secrets.KROXYLICIOUS_RELEASE_TOKEN || github.token }}
-          persist-credentials: true
+          persist-credentials: false
 
       - name: 'Check team membership'
         if: ${{ github.repository == 'kroxylicious/kroxylicious' }}
@@ -122,7 +121,17 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event.inputs.release-tag }}
         run: |
-          ./scripts/open-release-branch.sh \
+          ./scripts/open-release-branch.sh -P \
             -t "${RELEASE_TAG}" \
             -n "${DEV_VERSION}" \
             -b "${BRANCH_NAME}"
+
+      - name: 'Push release branch'
+        env:
+          RELEASE_TOKEN: ${{ secrets.KROXYLICIOUS_RELEASE_TOKEN || github.token }}
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_1: '!f() { [ "$1" != get ] || printf "username=x-access-token\npassword=%s\n" "${RELEASE_TOKEN}"; }; f'
+        run: git push origin "${BRANCH_NAME}"
