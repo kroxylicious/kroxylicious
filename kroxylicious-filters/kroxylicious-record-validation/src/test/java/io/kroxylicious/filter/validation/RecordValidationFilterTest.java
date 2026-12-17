@@ -19,6 +19,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import io.kroxylicious.filter.validation.config.BytebufValidation;
+import io.kroxylicious.filter.validation.config.RecordValidationRule;
+import io.kroxylicious.filter.validation.config.SyntacticallyCorrectJsonConfig;
+import io.kroxylicious.filter.validation.config.ValidationConfig;
 import io.kroxylicious.filter.validation.validators.request.ProduceRequestValidationResult;
 import io.kroxylicious.filter.validation.validators.request.ProduceRequestValidator;
 import io.kroxylicious.filter.validation.validators.request.ProduceRequestValidator.NamedTopicProduceData;
@@ -32,6 +36,7 @@ import io.kroxylicious.kafka.common.message.RequestHeaderData;
 import io.kroxylicious.kafka.common.protocol.Errors;
 import io.kroxylicious.testing.filter.assertj.MockFilterContextAssert;
 import io.kroxylicious.testing.filter.context.MockFilterContext;
+import io.kroxylicious.testing.filter.record.RecordTestUtils;
 
 import static io.kroxylicious.kafka.common.message.ProduceRequestData.HIGHEST_SUPPORTED_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -349,6 +354,39 @@ class RecordValidationFilterTest {
                                 assertThat(tpr.partitionResponses())
                                         .allMatch(pr -> pr.errorCode() == Errors.INVALID_RECORD.code());
                             });
+                });
+    }
+
+    @Test
+    void recordErrorBatchIndexIsRelativeToBatchWhenPartitionHasMultipleBatches() {
+        // Given
+        var jsonRule = new RecordValidationRule(null, new BytebufValidation(new SyntacticallyCorrectJsonConfig(null), null, null, null, null));
+        var filter = new RecordValidationFilter(ProduceRequestValidatorBuilder.build(new ValidationConfig(List.of(), jsonRule)));
+
+        var firstBatch = RecordTestUtils.memoryRecords(List.of(RecordTestUtils.record(0, "key", "{}"), RecordTestUtils.record(1, "key", "{}")));
+        var secondBatch = RecordTestUtils.memoryRecords(List.of(RecordTestUtils.record(2, "key", "{}"), RecordTestUtils.record(3, "key", "Not Json")));
+        var records = RecordTestUtils.memoryRecords(firstBatch.batches().iterator().next(), secondBatch.batches().iterator().next());
+
+        var header = new RequestHeaderData();
+        var request = buildProduceRequestData(new ProduceRequestData.TopicProduceData()
+                .setName(MY_TOPIC)
+                .setPartitionData(List.of(new ProduceRequestData.PartitionProduceData().setRecords(records))));
+        MockFilterContext mockFilterContext = MockFilterContext.builder(header, request).build();
+
+        // When
+        var result = filter.onProduceRequest(HIGHEST_SUPPORTED_VERSION, header, request, mockFilterContext);
+
+        // Then
+        assertThat(result)
+                .succeedsWithin(Duration.ofSeconds(1))
+                .satisfies(rfr -> {
+                    assertThat(rfr.shortCircuitResponse()).isTrue();
+                    var prd = (ProduceResponseData) rfr.message();
+                    assertThat(prd.responses())
+                            .flatExtracting(ProduceResponseData.TopicProduceResponse::partitionResponses)
+                            .flatExtracting(ProduceResponseData.PartitionProduceResponse::recordErrors)
+                            .singleElement()
+                            .returns(1, ProduceResponseData.BatchIndexAndErrorMessage::batchIndex);
                 });
     }
 
