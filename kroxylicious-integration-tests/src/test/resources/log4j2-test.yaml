@@ -25,9 +25,9 @@ Configuration:
   Loggers:
     Root:
       additivity: false
+      level: WARN
       AppenderRef:
         - ref: Console
-          level: WARN
     Logger:
       - name: org.apache.kafka.common.utils.AppInfoParser
         additivity: false
