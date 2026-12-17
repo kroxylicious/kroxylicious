@@ -22,7 +22,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
-import org.slf4j.helpers.NOPLogger;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -30,6 +29,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.github.sambarker.logsquelcher.CapturedLogs;
+import io.github.sambarker.logsquelcher.EffectiveLogLevel;
 import io.github.sambarker.logsquelcher.LogSquelcherExtension;
 import io.github.sambarker.logsquelcher.LoggingEventAssert;
 
@@ -374,25 +374,15 @@ class ProtocolLoggerFilterTest {
     }
 
     @Test
+    @EffectiveLogLevel(logger = ProtocolLoggerFilter.class, level = Level.WARN)
     void shouldHandleRequestReturnsFalseWhenLevelDisabled() {
-        // Given
-        ProtocolLoggerFilter f = new ProtocolLoggerFilter(
-                EnumSet.allOf(ApiKeys.class), new MessageFormatter(), Level.DEBUG,
-                NOPLogger.NOP_LOGGER, new LogWarningThrottle(Clock.systemUTC(), ProtocolLoggerFilter.class.getName()));
-
-        // When / Then
-        assertThat(f.shouldHandleRequest(ApiKeys.METADATA, (short) 12)).isFalse();
+        assertThat(filter.shouldHandleRequest(ApiKeys.METADATA, (short) 12)).isFalse();
     }
 
     @Test
+    @EffectiveLogLevel(logger = ProtocolLoggerFilter.class, level = Level.WARN)
     void shouldHandleResponseReturnsFalseWhenLevelDisabled() {
-        // Given
-        ProtocolLoggerFilter f = new ProtocolLoggerFilter(
-                EnumSet.allOf(ApiKeys.class), new MessageFormatter(), Level.DEBUG,
-                NOPLogger.NOP_LOGGER, new LogWarningThrottle(Clock.systemUTC(), ProtocolLoggerFilter.class.getName()));
-
-        // When / Then
-        assertThat(f.shouldHandleResponse(ApiKeys.METADATA, (short) 12)).isFalse();
+        assertThat(filter.shouldHandleResponse(ApiKeys.METADATA, (short) 12)).isFalse();
     }
 
     @Test

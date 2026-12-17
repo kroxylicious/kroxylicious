@@ -38,6 +38,7 @@ import com.google.common.reflect.ClassPath;
 
 import io.github.sambarker.logsquelcher.CapturedLogs;
 import io.github.sambarker.logsquelcher.LogSquelcherExtension;
+import io.github.sambarker.logsquelcher.LoggingEventAssert;
 
 import io.kroxylicious.authorizer.service.Action;
 import io.kroxylicious.authorizer.service.AuthorizeResult;
@@ -204,8 +205,8 @@ class AuthorizationFilterTest {
         var logAssertions = Optional.ofNullable(then.expectAdditionalLogs())
                 .stream()
                 .flatMap(List::stream)
-                .map(eal -> (ThrowingConsumer<LoggingEvent>) event -> assertThat(event).satisfies(e -> assertThat(e.getMessage()).contains(eal.message()),
-                        e -> assertThat(e.getLevel()).isEqualTo(eal.level())))
+                .map(eal -> (ThrowingConsumer<LoggingEvent>) event -> LoggingEventAssert.assertThat(event)
+                        .hasLevel(eal.level()).messageTemplate().contains(eal.message()))
                 .toList();
 
         var denyCond = new Condition<LoggingEvent>(le -> le.getLevel() == Level.INFO && le.getMessage().contains("Authorization DENY decision"), "a deny decision");

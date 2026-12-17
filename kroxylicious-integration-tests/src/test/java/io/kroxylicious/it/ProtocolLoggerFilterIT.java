@@ -9,6 +9,7 @@ package io.kroxylicious.it;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -16,6 +17,9 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.Serdes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.event.Level;
 import org.slf4j.event.LoggingEvent;
 
@@ -25,6 +29,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.nettyplus.leakdetector.junit.NettyLeakDetectorExtension;
 import io.github.sambarker.logsquelcher.CapturedLogs;
+import io.github.sambarker.logsquelcher.EffectiveLogLevel;
 import io.github.sambarker.logsquelcher.LogSquelcherExtension;
 import io.github.sambarker.logsquelcher.LoggingEventAssert;
 
@@ -38,6 +43,7 @@ import io.kroxylicious.testing.kafka.junit5ext.Topic;
 import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.proxy;
 import static io.kroxylicious.testing.integration.tester.KroxyliciousTesters.kroxyliciousTester;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
 @ExtendWith(KafkaClusterExtension.class)
 @ExtendWith(NettyLeakDetectorExtension.class)
@@ -79,6 +85,7 @@ class ProtocolLoggerFilterIT {
     }
 
     @Test
+    @EffectiveLogLevel(level = Level.DEBUG, loggerName = FILTER_LOGGER_NAME)
     void apiKeyGatingEmitsOnlyConfiguredKeys(@BrokerCluster KafkaCluster cluster, Topic topic, CapturedLogs capturedLogs) {
         // Given
         var filterDef = new NamedFilterDefinitionBuilder(
@@ -116,11 +123,93 @@ class ProtocolLoggerFilterIT {
                 .containsOnly("METADATA");
     }
 
-    // Log level gating cannot be tested at IT level because LogSquelcher (the
-    // project-wide test SLF4J provider) enables all levels. The predicate-level
-    // unit tests cover this with NOPLogger.
+    static Stream<Arguments> levelsBelowWarn() {
+        return Stream.of(
+                argumentSet("TRACE", "TRACE"),
+                argumentSet("DEBUG", "DEBUG"),
+                argumentSet("INFO", "INFO"),
+                argumentSet("default (DEBUG)", (Object) null));
+    }
+
+    @ParameterizedTest
+    @MethodSource("levelsBelowWarn")
+    @EffectiveLogLevel(level = Level.WARN, loggerName = FILTER_LOGGER_NAME)
+    void shouldNotLogWhenEffectiveLevelAboveConfiguredLevel(String logLevel, @BrokerCluster KafkaCluster cluster, Topic topic, CapturedLogs capturedLogs) {
+        // Given
+        var filterDefBuilder = new NamedFilterDefinitionBuilder(
+                "protocol-logger", ProtocolLogger.class.getName());
+        if (logLevel != null) {
+            filterDefBuilder.withConfig("logLevel", logLevel);
+        }
+        var filterDef = filterDefBuilder.build();
+        var proxyConfig = proxy(cluster);
+        proxyConfig.addToFilterDefinitions(filterDef);
+        proxyConfig.addToDefaultFilters(filterDef.name());
+
+        // When
+        try (var tester = kroxyliciousTester(proxyConfig);
+                var producer = tester.producer();
+                var consumer = tester.consumer(Serdes.String(), Serdes.String(),
+                        Map.of(ConsumerConfig.GROUP_ID_CONFIG, "level-gating-group",
+                                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"))) {
+
+            assertThat(producer.send(new ProducerRecord<>(topic.name(), "k1", "gated")))
+                    .succeedsWithin(TIMEOUT);
+
+            consumer.subscribe(List.of(topic.name()));
+
+            var records = consumer.poll(TIMEOUT).records(topic.name());
+            assertThat(records)
+                    .hasSize(1)
+                    .first()
+                    .extracting(ConsumerRecord::value)
+                    .isEqualTo("gated");
+        }
+
+        // Then
+        assertThat(allFilterEvents(capturedLogs)).isEmpty();
+    }
 
     @Test
+    @EffectiveLogLevel(level = Level.DEBUG, loggerName = FILTER_LOGGER_NAME)
+    void shouldLogAtConfiguredLevelWhenEffectiveLevelAllows(@BrokerCluster KafkaCluster cluster, Topic topic, CapturedLogs capturedLogs) {
+        // Given
+        var filterDef = new NamedFilterDefinitionBuilder(
+                "protocol-logger", ProtocolLogger.class.getName())
+                .withConfig("logLevel", "INFO")
+                .build();
+        var proxyConfig = proxy(cluster);
+        proxyConfig.addToFilterDefinitions(filterDef);
+        proxyConfig.addToDefaultFilters(filterDef.name());
+
+        // When
+        try (var tester = kroxyliciousTester(proxyConfig);
+                var producer = tester.producer();
+                var consumer = tester.consumer(Serdes.String(), Serdes.String(),
+                        Map.of(ConsumerConfig.GROUP_ID_CONFIG, "level-gating-info-emit-group",
+                                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"))) {
+
+            assertThat(producer.send(new ProducerRecord<>(topic.name(), "k1", "info")))
+                    .succeedsWithin(TIMEOUT);
+
+            consumer.subscribe(List.of(topic.name()));
+
+            var records = consumer.poll(TIMEOUT).records(topic.name());
+            assertThat(records)
+                    .hasSize(1)
+                    .first()
+                    .extracting(ConsumerRecord::value)
+                    .isEqualTo("info");
+        }
+
+        // Then
+        assertThat(allFilterEvents(capturedLogs))
+                .isNotEmpty()
+                .allSatisfy(event -> LoggingEventAssert.assertThat(event).hasLevel(Level.INFO));
+    }
+
+    @Test
+    @EffectiveLogLevel(level = Level.DEBUG, loggerName = FILTER_LOGGER_NAME)
     void realClientNegotiatedVersionsProduceValidEntries(@BrokerCluster KafkaCluster cluster, Topic topic, CapturedLogs capturedLogs) {
         // Given
         var filterDef = new NamedFilterDefinitionBuilder(
@@ -177,6 +266,12 @@ class ProtocolLoggerFilterIT {
                     assertThat(header.get("apiKey").asText()).isNotEmpty();
                     assertThat(header.get("apiVersion").isInt()).isTrue();
                 });
+    }
+
+    private static List<LoggingEvent> allFilterEvents(CapturedLogs capturedLogs) {
+        return capturedLogs.logged().stream()
+                .filter(e -> FILTER_LOGGER_NAME.equals(e.getLoggerName()))
+                .toList();
     }
 
     private static List<LoggingEvent> filterEvents(CapturedLogs capturedLogs) {
