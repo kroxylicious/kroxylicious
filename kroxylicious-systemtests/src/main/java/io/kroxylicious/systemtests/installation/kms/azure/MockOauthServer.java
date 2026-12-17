@@ -22,7 +22,7 @@ public class MockOauthServer {
     private static final Logger LOGGER = LoggerFactory.getLogger(MockOauthServer.class);
     private static final String MOCK_OAUTH_SERVER_DEFAULT_NAMESPACE = "lowkey-vault";
     @SuppressWarnings("java:S6418") // Sonar "thinks" this is a hard coded secret as it contains the string "AUTH" :cry:
-    private static final String MOCK_OAUTH_SERVER_IMAGE = "ghcr.io/navikt/mock-oauth2-server:8.0.1@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202";
+    private static final String MOCK_OAUTH_SERVER_IMAGE = "ghcr.io/navikt/mock-oauth2-server:8.1.0@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531";
     private final String deploymentNamespace;
     private static final String TENANT_ID = "tenant2";
 
