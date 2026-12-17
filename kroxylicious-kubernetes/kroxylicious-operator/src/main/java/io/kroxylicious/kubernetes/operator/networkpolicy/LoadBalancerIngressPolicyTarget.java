@@ -59,6 +59,9 @@ public record LoadBalancerIngressPolicyTarget(KafkaProxyIngress ingress)
                     "A KafkaProxyNetworkPolicy targeting a KafkaProxyIngress with spec.loadBalancer can only have rules using ipBlock."));
         }
         if (PolicyTargets.hasIpBlockExcept(peers)) {
+            // ipBlock.except cannot be enforced on the Service: spec.loadBalancerSourceRanges is a plain
+            // allowlist with no notion of exclusions, and the semantics of loadBalancerSourceRanges are not
+            // rich enough to accommodate an "except" clause. Rather than silently widen access, reject the rule.
             return Optional.of(new ReasonMessage(Condition.REASON_INVALID,
                     "A KafkaProxyNetworkPolicy targeting a KafkaProxyIngress with spec.loadBalancer cannot use ipBlock.except."));
         }

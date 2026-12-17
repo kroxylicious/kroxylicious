@@ -69,19 +69,9 @@ public record ProxyNetworkingModel(List<ClusterNetworkingModel> clusterNetworkin
      * The model deliberately retains broken clusters (so their ports stay stable if they are healed), so the
      * caller supplies {@code clusterHasValidNetworking} to exclude them; broken clusters must not contribute a
      * Service or any ports or bootstrap entries to one.
-     *
-     * @param primary the owning KafkaProxy
-     * @param clusterHasValidNetworking predicate selecting the clusters whose models should contribute Services
-     * @return a stream of all Services for the selected clusters
-     */
-    public Stream<Service> services(KafkaProxy primary, Predicate<VirtualKafkaCluster> clusterHasValidNetworking) {
-        return services(primary, clusterHasValidNetworking, ingress -> List.of());
-    }
-
-    /**
-     * Builds every Kubernetes {@code Service} required by the clusters the caller considers valid,
-     * setting {@code spec.loadBalancerSourceRanges} on each shared {@code LoadBalancer} Service from
-     * the supplied allowlist function.
+     * <p>
+     * {@code spec.loadBalancerSourceRanges} is set on each shared {@code LoadBalancer} Service from the supplied
+     * allowlist function.
      *
      * @param primary the owning KafkaProxy
      * @param clusterHasValidNetworking predicate selecting the clusters whose models should contribute Services

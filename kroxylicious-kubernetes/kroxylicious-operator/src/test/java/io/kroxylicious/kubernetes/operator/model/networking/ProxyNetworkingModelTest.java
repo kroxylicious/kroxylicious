@@ -124,7 +124,7 @@ class ProxyNetworkingModelTest {
                         CLUSTER_INGRESS)));
         ProxyResolutionResult proxyResolution = new ProxyResolutionResult(Set.of(resolution));
         ProxyNetworkingModel networkingModel = NetworkingPlanner.planNetworking(PROXY, proxyResolution, List.of());
-        return networkingModel.services(PROXY, cluster -> true)
+        return networkingModel.services(PROXY, cluster -> true, ignored -> List.of())
                 .collect(Collectors.toMap(s -> s.getMetadata().getName(), s -> s));
     }
 
