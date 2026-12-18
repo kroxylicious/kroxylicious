@@ -36,6 +36,8 @@ import io.fabric8.kubernetes.api.model.SecretBuilder;
 import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.ServiceBuilder;
 import io.fabric8.kubernetes.api.model.ServicePort;
+import io.fabric8.kubernetes.api.model.apps.Deployment;
+import io.fabric8.kubernetes.api.model.apps.DeploymentStatus;
 import io.fabric8.kubernetes.client.dsl.ListVisitFromServerGetDeleteRecreateWaitApplicable;
 import io.fabric8.openshift.api.model.Route;
 import io.fabric8.openshift.client.OpenShiftClient;
@@ -90,6 +92,37 @@ public class DeploymentUtils {
                 .until(() -> kubeClient(namespaceName).isDeploymentReady(namespaceName, deploymentName));
 
         LOGGER.info("Deployment: {}/{} is ready", namespaceName, deploymentName);
+    }
+
+    /**
+     * Wait until the latest generation of the given Deployment has been fully rolled out, i.e. the deployment controller
+     * has observed the latest spec and all replicas are updated and available, with no old replicas remaining.
+     * Unlike {@link #waitForDeploymentReady(String, String)}, this does not pass while a previous revision is still serving.
+     *
+     * @param namespaceName the namespace name
+     * @param deploymentName the deployment name
+     * @param timeout the timeout
+     */
+    public static void waitForDeploymentRolledOut(String namespaceName, String deploymentName, Duration timeout) {
+        LOGGER.info("Waiting for Deployment: {}/{} to be rolled out", namespaceName, deploymentName);
+        await().alias("await deployment " + namespaceName + "/" + deploymentName + " rolled out")
+                .atMost(timeout)
+                .pollInterval(Constants.POLL_INTERVAL_FOR_RESOURCE_READINESS)
+                .until(() -> isDeploymentRolledOut(kubeClient(namespaceName).getDeployment(namespaceName, deploymentName)));
+        LOGGER.info("Deployment: {}/{} is rolled out", namespaceName, deploymentName);
+    }
+
+    private static boolean isDeploymentRolledOut(Deployment deployment) {
+        if (deployment == null || deployment.getStatus() == null) {
+            return false;
+        }
+        DeploymentStatus status = deployment.getStatus();
+        int desired = Optional.ofNullable(deployment.getSpec().getReplicas()).orElse(1);
+        long generation = Optional.ofNullable(deployment.getMetadata().getGeneration()).orElse(0L);
+        return Optional.ofNullable(status.getObservedGeneration()).orElse(0L) >= generation
+                && Objects.equals(status.getUpdatedReplicas(), desired)
+                && Objects.equals(status.getReplicas(), desired)
+                && Objects.equals(status.getAvailableReplicas(), desired);
     }
 
     /**

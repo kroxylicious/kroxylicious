@@ -45,6 +45,7 @@ import io.kroxylicious.systemtests.utils.DeploymentUtils;
 import io.kroxylicious.systemtests.utils.NamespaceUtils;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.Nullable;
 
 import static io.kroxylicious.systemtests.k8s.KubeClusterResource.kubeClient;
 
@@ -68,6 +69,8 @@ public class KroxyliciousOperatorYamlInstaller implements InstallationMethod {
     private final Map<String, String> additionalEnvVars;
     private final int replicas;
     private final ManifestProvider manifestProvider;
+    @Nullable
+    private final String operatorImage;
 
     private String testClassName;
     // by default, we expect at least empty method name in order to collect logs correctly
@@ -84,6 +87,22 @@ public class KroxyliciousOperatorYamlInstaller implements InstallationMethod {
     }
 
     public KroxyliciousOperatorYamlInstaller(String namespaceInstallTo, @NonNull Map<String, String> additionalEnvVars, @NonNull ManifestProvider manifestProvider) {
+        this(namespaceInstallTo, additionalEnvVars, manifestProvider, null);
+    }
+
+    /**
+     * Creates an installer.
+     *
+     * @param namespaceInstallTo namespace the operator is installed into
+     * @param additionalEnvVars additional environment variables set on the operator container
+     * @param manifestProvider provider of the operator manifests
+     * @param operatorImage image the operator container runs, used verbatim (e.g. a digest-pinned released image). When {@code null},
+     * the image from the manifest is used, re-targeted to the {@code KROXYLICIOUS_OPERATOR_*} environment variables when the default
+     * registry is in use.
+     */
+    public KroxyliciousOperatorYamlInstaller(String namespaceInstallTo, @NonNull Map<String, String> additionalEnvVars, @NonNull ManifestProvider manifestProvider,
+                                             @Nullable String operatorImage) {
+        this.operatorImage = operatorImage;
         this.namespaceInstallTo = namespaceInstallTo;
         this.additionalEnvVars = Objects.requireNonNull(additionalEnvVars);
         this.replicas = 1;
@@ -129,7 +148,10 @@ public class KroxyliciousOperatorYamlInstaller implements InstallationMethod {
                 .get(0)
                 .getImage();
 
-        if (Environment.KROXYLICIOUS_OPERATOR_REGISTRY.equals(Environment.KROXYLICIOUS_OPERATOR_REGISTRY_DEFAULT)) {
+        if (operatorImage != null) {
+            deploymentImage = operatorImage;
+        }
+        else if (Environment.KROXYLICIOUS_OPERATOR_REGISTRY.equals(Environment.KROXYLICIOUS_OPERATOR_REGISTRY_DEFAULT)) {
             deploymentImage = ImageUtils.changeRegistryOrgImageAndTag(deploymentImage, Environment.KROXYLICIOUS_OPERATOR_REGISTRY,
                     Environment.KROXYLICIOUS_OPERATOR_ORG, Environment.KROXYLICIOUS_OPERATOR_IMAGE, Environment.KROXYLICIOUS_OPERATOR_VERSION);
         }
