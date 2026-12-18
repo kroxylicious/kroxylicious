@@ -65,7 +65,10 @@ class ProxyProtocolIT {
     static final Log4j2LevelOverridingExtension LEVEL_OVERRIDE = new Log4j2LevelOverridingExtension(
             Level.TRACE,
             "io.kroxylicious.proxy.internal",
-            "io.kroxylicious.testing.integration.client");
+            "io.kroxylicious.testing.integration.client",
+            "io.kroxylicious.testing.integration.server",
+            "io.kroxylicious.testing.integration.tester",
+            "io.kroxylicious.proxy.StartupShutdownLogger");
 
     private static final CertificateGenerator.Keys TLS_KEYS = CertificateGenerator.generate();
 

@@ -8,6 +8,7 @@ package io.kroxylicious.testing.integration.tester;
 
 import java.io.Closeable;
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -82,7 +83,12 @@ public class DefaultKroxyliciousTester implements KroxyliciousTester {
     DefaultKroxyliciousTester(ConfigurationBuilder configurationBuilder, Function<Configuration, AutoCloseable> kroxyliciousFactory, ClientFactory clientFactory,
                               @Nullable KroxyliciousTesterBuilder.TrustStoreConfiguration trustStoreConfiguration) {
         this.kroxyliciousConfig = new AtomicReference<>(configurationBuilder.build());
+        LOGGER.atDebug().log("Constructing proxy");
+        long startNanos = System.nanoTime();
         this.proxy = kroxyliciousFactory.apply(kroxyliciousConfig.get());
+        LOGGER.atDebug()
+                .addKeyValue("durationMs", Duration.ofNanos(System.nanoTime() - startNanos).toMillis())
+                .log("Proxy constructed and startup initiated");
         // Death detection only applies when the factory produces a real KafkaProxy.
         // startup() was already called by the factory; this second idempotent call retrieves
         // the same shutdown future since the factory interface does not expose it directly.

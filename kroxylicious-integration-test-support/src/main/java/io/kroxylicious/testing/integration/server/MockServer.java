@@ -11,6 +11,8 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.hamcrest.Matcher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
@@ -40,6 +42,8 @@ import io.kroxylicious.testing.integration.codec.KafkaResponseEncoder;
  * check the output from the proxy.
  */
 public final class MockServer implements AutoCloseable {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(MockServer.class);
 
     /**
      * Key fields extracted from a received PROXY protocol header.
@@ -144,6 +148,7 @@ public final class MockServer implements AutoCloseable {
         if (serverSslContext != null && !serverSslContext.isServer()) {
             throw new IllegalArgumentException("if using SSL, a SslContext configured for server required.");
         }
+        LOGGER.atDebug().log("Mock server starting");
         // Configure the server.
         final EventGroupConfig eventGroupConfig = EventGroupConfig.create();
         bossGroup = eventGroupConfig.newBossGroup();
@@ -187,6 +192,9 @@ public final class MockServer implements AutoCloseable {
         // Wait until the server socket is closed.
         channel = f.channel();
         InetSocketAddress localAddress = (InetSocketAddress) channel.localAddress();
+        LOGGER.atDebug()
+                .addKeyValue("address", localAddress)
+                .log("Mock server bound");
         return localAddress.getPort();
     }
 

@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * Result of the validation of a single partition from a ProduceRequestData
  * @param index index of the partition
- * @param recordValidationFailures details of any records that failed validation
+ * @param recordValidationFailures details of the records that failed validation in the first invalid batch only
  */
 public record PartitionValidationResult(int index, List<RecordValidationFailure> recordValidationFailures) {
 

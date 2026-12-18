@@ -11,11 +11,11 @@ concurrency:
 
 jobs:
   Sonar:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     if: github.event.workflow_run && github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'merge_group')
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -93,15 +93,15 @@ jobs:
           git checkout "origin/${SANITIZED_HEAD_REF}"
           git clean -ffdx && git reset --hard HEAD
       - name: Setup Java
-        uses: ./.github/actions/common/setup-java
+        uses: $/.github/actions/common/setup-java
         if: steps.sonar_secret.outputs.set == 'true' && github.event.workflow_run.event != 'merge_group'
       - name: 'Cache Maven packages'
         if: github.event.workflow_run.event != 'merge_group'
-        uses: ./.github/actions/common/cache-maven-packages
+        uses: $/.github/actions/common/cache-maven-packages
       - name: 'Configure Maven offline releases'
         if: github.event.workflow_run.event != 'merge_group' && hashFiles('.github/actions/common/configure-maven-artifact-cache/action.yml') != ''
         id: configure-maven-artifact-cache
-        uses: ./.github/actions/common/configure-maven-artifact-cache
+        uses: $/.github/actions/common/configure-maven-artifact-cache
       - name: Compute SonarCloud cache key
         id: sonar_cache_key
         if: steps.sonar_secret.outputs.set == 'true' && github.event.workflow_run.event != 'merge_group'

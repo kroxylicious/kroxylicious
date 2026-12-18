@@ -19,6 +19,7 @@ import io.kroxylicious.kafka.common.message.ProduceRequestData;
 import io.kroxylicious.kafka.common.record.internal.BaseRecords;
 import io.kroxylicious.kafka.common.record.internal.MemoryRecords;
 import io.kroxylicious.kafka.common.record.internal.Record;
+import io.kroxylicious.kafka.common.record.internal.RecordBatch;
 
 class PerRecordTopicValidator implements TopicValidator {
 
@@ -48,17 +49,22 @@ class PerRecordTopicValidator implements TopicValidator {
         if (!(records instanceof MemoryRecords memoryRecords)) {
             return CompletableFuture.completedFuture(new PartitionValidationResult(partitionProduceData.index(), List.of()));
         }
-        int recordIndex = 0;
-        CompletableFuture<List<RecordValidationFailure>> result = CompletableFuture.completedFuture(new ArrayList<>());
-        for (Record record : memoryRecords.records()) {
-            int finalRecordIndex = recordIndex;
-            result = result.thenCompose(recordValidationFailures -> validator.validate(record).thenApply(result1 -> {
-                if (!result1.valid()) {
-                    recordValidationFailures.add(new RecordValidationFailure(finalRecordIndex, result1.errorMessage()));
-                }
-                return recordValidationFailures;
-            }));
-            recordIndex++;
+        CompletableFuture<List<RecordValidationFailure>> result = CompletableFuture.completedFuture(List.of());
+        for (RecordBatch batch : memoryRecords.batches()) {
+            int recordIndex = 0;
+            List<RecordValidationFailure> batchFailures = new ArrayList<>();
+            for (Record record : batch) {
+                int finalRecordIndex = recordIndex;
+                result = result.thenCompose(recordValidationFailures -> validator.validate(record).thenApply(result1 -> {
+                    if (!result1.valid()) {
+                        batchFailures.add(new RecordValidationFailure(finalRecordIndex, result1.errorMessage()));
+                    }
+                    return recordValidationFailures;
+                }));
+                recordIndex++;
+            }
+            // Reporting only the first invalid batch is the proxy's own choice, because indices from different batches would be ambiguous.
+            result = result.thenApply(recordValidationFailures -> recordValidationFailures.isEmpty() ? batchFailures : recordValidationFailures);
         }
         return result.thenApply(recordValidationFailures -> new PartitionValidationResult(partitionProduceData.index(), recordValidationFailures));
     }
