@@ -52,7 +52,7 @@ services:
       retries: 5
       timeout: 10s
   kroxylicious:
-    image: ${KROXYLICIOUS_IMAGE:-quay.io/kroxylicious/proxy:0.27.0-SNAPSHOT@sha256:043d93b037000a5e334f8b250b6cf9b2961904d0c51ec33a0b87ebeba117bac1}
+    image: ${KROXYLICIOUS_IMAGE:-quay.io/kroxylicious/proxy:0.27.0-SNAPSHOT@sha256:3db017a736de9006c24a138317ec1932f99bb3d796e65d19a464dd6945b10eaf}
     hostname: kroxylicious
     container_name: kroxylicious
     # this is to enable async_profiler
