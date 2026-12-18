@@ -269,77 +269,89 @@ class CipherTrustTestKmsFacadeTest {
                 kmsService.close();
             }
         }
+    }
 
-        @Test
-        void shouldSupportSeparateAdminAndLeastPrivilegeIdentitiesForRealServerMode() throws Exception {
-            var clientKeyPair = CertificateGenerator.generateRsaKeyPair();
-            var clientCert = CertificateGenerator.generateSelfSignedX509Certificate(clientKeyPair);
-            Path certPem = CertificateGenerator.generateCertPem(clientCert);
-            Path keyPem = CertificateGenerator.writeRsaPrivateKeyPem(clientKeyPair);
+    @Test
+    void shouldSupportSeparateAdminAndLeastPrivilegeIdentitiesForRealServerMode() throws Exception {
+        var clientKeyPair = CertificateGenerator.generateRsaKeyPair();
+        var clientCert = CertificateGenerator.generateSelfSignedX509Certificate(clientKeyPair);
+        Path certPem = CertificateGenerator.generateCertPem(clientCert);
+        Path keyPem = CertificateGenerator.writeRsaPrivateKeyPem(clientKeyPair);
 
-            try (CipherTrustMockServer realLikeServer = new CipherTrustMockServer(true, false, true)) {
-                realLikeServer.start();
-                Map<String, String> env = Map.of(
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_API_ENDPOINT", realLikeServer.getBaseUrl(),
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_TLS_INSECURE", "true",
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_AUTH_MODE", "PASSWORD",
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_USERNAME", CipherTrustMockServer.TEST_ADMIN_USERNAME,
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_PASSWORD", CipherTrustMockServer.TEST_ADMIN_PASSWORD,
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE", "CLIENT_CERT",
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_ID", CipherTrustMockServer.TEST_CLIENT_ID,
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_CERT", certPem.toString(),
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_KEY", keyPem.toString());
-
-                try (CipherTrustTestKmsFacade realFacade = new CipherTrustTestKmsFacade(env::get)) {
-                    realFacade.start();
-                    realFacade.getTestKekManager().generateKek("real-lp-key");
-
-                    Config config = realFacade.getKmsServiceConfig();
-                    assertThat(config.clientCredentials()).isNotNull();
-                    assertThat(config.clientCredentials().clientId()).isEqualTo(CipherTrustMockServer.TEST_CLIENT_ID);
-                    assertThat(config.userCredentials()).isNull();
-                    assertThat(config.tls()).isNotNull();
-                    assertThat(config.tls().key()).isNotNull();
-                }
-            }
-        }
-
-        @Test
-        void shouldFallbackToSingleIdentityWhenNoAdminCredentialsProvidedForRealServerMode() {
-            try (CipherTrustMockServer realLikeServer = new CipherTrustMockServer(true, false, false)) {
-                realLikeServer.start();
-                Map<String, String> env = Map.of(
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_API_ENDPOINT", realLikeServer.getBaseUrl(),
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_TLS_INSECURE", "true",
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE", "PASSWORD",
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_USERNAME", CipherTrustMockServer.TEST_USERNAME,
-                        "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_PASSWORD", CipherTrustMockServer.TEST_PASSWORD);
-
-                try (CipherTrustTestKmsFacade realFacade = new CipherTrustTestKmsFacade(env::get)) {
-                    realFacade.start();
-                    realFacade.getTestKekManager().generateKek("single-identity-key");
-
-                    Config config = realFacade.getKmsServiceConfig();
-                    assertThat(config.userCredentials()).isNotNull();
-                    assertThat(config.userCredentials().username()).isEqualTo(CipherTrustMockServer.TEST_USERNAME);
-                }
-            }
-        }
-
-        @Test
-        void shouldFailFastWhenPartialAdminCredentialsConfiguredForRealServerMode() {
+        try (CipherTrustMockServer realLikeServer = new CipherTrustMockServer(true, false, true)) {
+            realLikeServer.start();
             Map<String, String> env = Map.of(
-                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_API_ENDPOINT", "https://ctm.example.test",
-                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE", "PASSWORD",
-                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_USERNAME", "lpuser",
-                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_PASSWORD", "lppass",
-                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_USERNAME", "adminuser");
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_API_ENDPOINT", realLikeServer.getBaseUrl(),
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_TLS_INSECURE", "true",
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_AUTH_MODE", "PASSWORD",
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_USERNAME", CipherTrustMockServer.TEST_ADMIN_USERNAME,
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_PASSWORD", CipherTrustMockServer.TEST_ADMIN_PASSWORD,
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE", "CLIENT_CERT",
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_ID", CipherTrustMockServer.TEST_CLIENT_ID,
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_CERT", certPem.toString(),
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_KEY", keyPem.toString());
 
             try (CipherTrustTestKmsFacade realFacade = new CipherTrustTestKmsFacade(env::get)) {
-                assertThatThrownBy(realFacade::start)
-                        .isInstanceOf(IllegalStateException.class)
-                        .hasMessageContaining("KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_PASSWORD");
+                realFacade.start();
+                realFacade.getTestKekManager().generateKek("real-lp-key");
+
+                Config config = realFacade.getKmsServiceConfig();
+                assertThat(config.clientCredentials()).isNotNull();
+                assertThat(config.clientCredentials().clientId()).isEqualTo(CipherTrustMockServer.TEST_CLIENT_ID);
+                assertThat(config.userCredentials()).isNull();
+                assertThat(config.tls()).isNotNull();
+                assertThat(config.tls().key()).isNotNull();
             }
+
+            try (CipherTrustTestKmsFacade verificationFacade = new CipherTrustTestKmsFacade(env::get)) {
+                verificationFacade.start();
+                assertThatThrownBy(() -> verificationFacade.getTestKekManager().read("real-lp-key"))
+                        .isInstanceOf(UnknownAliasException.class);
+            }
+        }
+    }
+
+    @Test
+    void shouldFallbackToSingleIdentityWhenNoAdminCredentialsProvidedForRealServerMode() {
+        try (CipherTrustMockServer realLikeServer = new CipherTrustMockServer(true, false, false)) {
+            realLikeServer.start();
+            Map<String, String> env = Map.of(
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_API_ENDPOINT", realLikeServer.getBaseUrl(),
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_TLS_INSECURE", "true",
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE", "PASSWORD",
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_USERNAME", CipherTrustMockServer.TEST_USERNAME,
+                    "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_PASSWORD", CipherTrustMockServer.TEST_PASSWORD);
+
+            try (CipherTrustTestKmsFacade realFacade = new CipherTrustTestKmsFacade(env::get)) {
+                realFacade.start();
+                realFacade.getTestKekManager().generateKek("single-identity-key");
+
+                Config config = realFacade.getKmsServiceConfig();
+                assertThat(config.userCredentials()).isNotNull();
+                assertThat(config.userCredentials().username()).isEqualTo(CipherTrustMockServer.TEST_USERNAME);
+            }
+
+            try (CipherTrustTestKmsFacade verificationFacade = new CipherTrustTestKmsFacade(env::get)) {
+                verificationFacade.start();
+                assertThatThrownBy(() -> verificationFacade.getTestKekManager().read("single-identity-key"))
+                        .isInstanceOf(UnknownAliasException.class);
+            }
+        }
+    }
+
+    @Test
+    void shouldFailFastWhenPartialAdminCredentialsConfiguredForRealServerMode() {
+        Map<String, String> env = Map.of(
+                "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_API_ENDPOINT", "https://ctm.example.test",
+                "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE", "PASSWORD",
+                "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_USERNAME", "lpuser",
+                "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_PASSWORD", "lppass",
+                "KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_USERNAME", "adminuser");
+
+        try (CipherTrustTestKmsFacade realFacade = new CipherTrustTestKmsFacade(env::get)) {
+            assertThatThrownBy(realFacade::start)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_PASSWORD");
         }
     }
 }

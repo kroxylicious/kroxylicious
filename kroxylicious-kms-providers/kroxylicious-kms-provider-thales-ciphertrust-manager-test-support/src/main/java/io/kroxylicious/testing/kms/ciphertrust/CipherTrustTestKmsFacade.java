@@ -662,7 +662,7 @@ public class CipherTrustTestKmsFacade implements TestKmsFacade<Config, WrappingK
 
     private void deleteKeyById(String keyId) {
         try {
-            HttpRequest request = buildAuthenticatedDeleteRequest(VAULT_KEYS_PATH + "/" + keyId);
+            HttpRequest request = buildAuthenticatedDeleteRequest(VAULT_KEYS_PATH + "/" + keyId + "?type=id");
             sendRequestNoResponse(request, 200, 204);
         }
         catch (Exception e) {
