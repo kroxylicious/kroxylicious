@@ -25,6 +25,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   # The QA work is split across two parallel jobs because the build is CPU-bound on a single runner.
   # 'lint' aggregates them so it remains the single required status check.
