@@ -58,7 +58,7 @@ class KeyVaultClientIT {
     BearerTokenService bearerTokenService;
 
     LowkeyVaultContainer startVault() {
-        String image = "nagyesta/lowkey-vault:7.4.30-ubi10-minimal@sha256:360f25173aaa0da6bb2417a69a107af1a733c5bb6c67f9b74f3fda65331f0240";
+        String image = "nagyesta/lowkey-vault:7.4.38-ubi10-minimal@sha256:5481360c1092a7eba0802472de67965428c1c8585bed9fe0ffdc030dc2966ceb";
         final DockerImageName imageName = DockerImageName.parse("mirror.gcr.io/" + image)
                 .asCompatibleSubstituteFor(DockerImageName.parse(image.substring(0, image.indexOf("@"))));
         final LowkeyVaultContainer lowkeyVaultContainer = lowkeyVault(imageName)

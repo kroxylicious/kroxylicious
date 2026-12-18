@@ -60,7 +60,7 @@ services:
       - "9892:9092"
 
   kroxylicious:
-    image: 'quay.io/kroxylicious/proxy:0.27.0-SNAPSHOT'
+    image: 'quay.io/kroxylicious/proxy:0.27.0-SNAPSHOT@sha256:3db017a736de9006c24a138317ec1932f99bb3d796e65d19a464dd6945b10eaf'
     container_name: kroxylicious
     command: --config /opt/kroxylicious/config/proxy-config.yaml
     environment:
