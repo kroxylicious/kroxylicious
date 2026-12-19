@@ -13,11 +13,12 @@ SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 set +u
 
 REPOSITORY="origin"
+PUSH=true
 BRANCH_FROM="main"
 WORK_BRANCH_NAME="release-work-$(openssl rand -hex 12)"
 RELEASE_NOTES_DIR=${RELEASE_NOTES_DIR:-.releaseNotes}
 CHANGELOG_LINK_PREFIX="https://github.com/kroxylicious/kroxylicious"
-while getopts ":l:v:b:k:r:n:w:c:h" opt; do
+while getopts ":Pl:v:b:k:r:n:w:c:h" opt; do
   case $opt in
     v) RELEASE_VERSION="${OPTARG}"
     ;;
@@ -35,9 +36,11 @@ while getopts ":l:v:b:k:r:n:w:c:h" opt; do
     ;;
     c) CHANGELOG_LINK_PREFIX="${OPTARG}"
     ;;
+    P) PUSH=false
+    ;;
     h)
       1>&2 cat << EOF
-usage: $0 -k keyid -v version -l relcand-label [-b branch] [-r repository] [-c changelog-link-prefix] [-h]
+usage: $0 -k keyid -v version [-l relcand-label] [-b branch] [-r repository] [-c changelog-link-prefix] [-P] [-h]
  -k short key id used to sign the release
  -v version number e.g. 0.3.0
  -b branch to release from (defaults to 'main')
@@ -46,6 +49,7 @@ usage: $0 -k keyid -v version -l relcand-label [-b branch] [-r repository] [-c c
  -r the remote name of the kroxylicious repository (defaults to 'origin')
  -w release work branch
  -c URL prefix for issue/PR links in the changelog (defaults to https://github.com/kroxylicious/kroxylicious)
+ -P keep both branches locally without pushing or creating a PR (-l optional)
  -h this help message
 EOF
       exit 1
@@ -56,7 +60,7 @@ EOF
   esac
 done
 
-if [[ -z "${RELCAND_ID_LABEL}" ]]; then
+if [[ "${PUSH}" == "true" && -z "${RELCAND_ID_LABEL}" ]]; then
     echo "No run id label. Please specify -l <run id label>" 1>&2
     exit 1
 fi
@@ -71,7 +75,7 @@ if [[ -z ${RELEASE_VERSION} ]]; then
   exit 1
 fi
 
-if ! command -v gh &> /dev/null
+if [[ "${PUSH}" == "true" ]] && ! command -v gh &> /dev/null
 then
     echo "gh command could not be found."
     exit 1
@@ -83,6 +87,7 @@ NC='\033[0m' # No Color
 
 TEMPORARY_RELEASE_BRANCH=""
 PREPARE_DEVELOPMENT_BRANCH=""
+STAGE_SUCCEEDED=false
 ORIGINAL_GH_DEFAULT_REPO=""
 ORIGINAL_WORKING_BRANCH=$(git branch --show-current)
 
@@ -92,18 +97,20 @@ cleanup() {
     fi
 
     if [[ ${ORIGINAL_GH_DEFAULT_REPO} ]]; then
-      gh repo set-default ${ORIGINAL_GH_DEFAULT_REPO}
+      gh repo set-default "${ORIGINAL_GH_DEFAULT_REPO}"
     fi
 
-    # Note that git branch -D echos the sha of the deleted branch to
-    # stdout.  This is great for debugging the release process as it
-    # lets the developer restore to the state of the tree.
-    if [[ ${TEMPORARY_RELEASE_BRANCH} ]]; then
-        git branch -D "${TEMPORARY_RELEASE_BRANCH}" || true
-    fi
+    if [[ "${PUSH}" == "true" || "${STAGE_SUCCEEDED}" != "true" ]]; then
+        # Note that git branch -D echos the sha of the deleted branch to
+        # stdout.  This is great for debugging the release process as it
+        # lets the developer restore to the state of the tree.
+        if [[ ${TEMPORARY_RELEASE_BRANCH} ]]; then
+            git branch -D "${TEMPORARY_RELEASE_BRANCH}" || true
+        fi
 
-    if [[ ${PREPARE_DEVELOPMENT_BRANCH} ]]; then
-        git branch -D "${PREPARE_DEVELOPMENT_BRANCH}" || true
+        if [[ ${PREPARE_DEVELOPMENT_BRANCH} ]]; then
+            git branch -D "${PREPARE_DEVELOPMENT_BRANCH}" || true
+        fi
     fi
 }
 
@@ -133,9 +140,6 @@ RELEASE_TAG="v${RELEASE_VERSION}"
 echo "Committing release to git"
 git commit --message "Release version ${RELEASE_TAG}" --signoff
 
-echo "Pushing release branch ${TEMPORARY_RELEASE_BRANCH} to ${REPOSITORY}"
-git push "${REPOSITORY}" "${TEMPORARY_RELEASE_BRANCH}"
-
 echo "Deploying release"
 
 MVN_DEPLOY_OUTPUT=$(mktemp)
@@ -162,21 +166,22 @@ git checkout -b "${PREPARE_DEVELOPMENT_BRANCH}" "${TEMPORARY_RELEASE_BRANCH}"
 
 git commit --message "Start next development version" --signoff
 
+if [[ "${PUSH}" == "true" ]]; then
+    ORIGINAL_GH_DEFAULT_REPO=$(gh repo set-default -v | (grep -v 'no default repository' || true))
+    gh repo set-default "$(git remote get-url "${REPOSITORY}")"
 
-ORIGINAL_GH_DEFAULT_REPO=$(gh repo set-default -v | (grep -v 'no default repository' || true))
-gh repo set-default "$(git remote get-url "${REPOSITORY}")"
+    BODY="Release version ${RELEASE_VERSION}"
 
-BODY="Release version ${RELEASE_VERSION}"
+    # Workaround https://github.com/cli/cli/issues/2691
+    git push "${REPOSITORY}" "${TEMPORARY_RELEASE_BRANCH}" "${PREPARE_DEVELOPMENT_BRANCH}"
 
-# Workaround https://github.com/cli/cli/issues/2691
-git push "${REPOSITORY}" HEAD
+    echo "Creating pull request to merge the released version."
+    gh pr create --head "${PREPARE_DEVELOPMENT_BRANCH}" \
+                 --base "${BRANCH_FROM}" \
+                 --title "Kroxylicious release version ${RELEASE_VERSION} development version ${NEXT_VERSION}" \
+                 --body "${BODY}" \
+                 --repo "$(gh repo set-default -v)" \
+                 --label "${RELCAND_ID_LABEL}"
+fi
 
-echo "Creating pull request to merge the released version."
-gh pr create --head "${PREPARE_DEVELOPMENT_BRANCH}" \
-             --base "${BRANCH_FROM}" \
-             --title "Kroxylicious release version ${RELEASE_VERSION} development version ${NEXT_VERSION}" \
-             --body "${BODY}" \
-             --repo "$(gh repo set-default -v)" \
-             --label "${RELCAND_ID_LABEL}"
-
-
+STAGE_SUCCEEDED=true
