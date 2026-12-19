@@ -519,6 +519,15 @@ public class ClientConnectionStateMachine {
         decrementInFlightCount();
     }
 
+    /**
+     * Callback from {@link FilterHandler} when a client request (or its response) is dropped or
+     * discarded inside the filter chain without writing a frame back through
+     * {@link KafkaProxyFrontendHandler#write}.
+     */
+    void onClientRequestDiscarded() {
+        decrementInFlightCount();
+    }
+
     private void decrementInFlightCount() {
         clientMessagesInFlightCount = Math.max(0, clientMessagesInFlightCount - 1);
 

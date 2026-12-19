@@ -419,6 +419,7 @@ public class FilterHandler extends ChannelDuplexHandler {
                     .addKeyValue("apiKey", decodedFrame.apiKey())
                     .log("Filter drops response");
             releaseDiscarded(decodedFrame);
+            notifyDiscardedIfClientResponse(decodedFrame);
             return responseFilterResult;
         }
 
@@ -430,6 +431,7 @@ public class FilterHandler extends ChannelDuplexHandler {
         }
         else {
             releaseDiscarded(decodedFrame);
+            notifyDiscardedIfClientResponse(decodedFrame);
         }
 
         if (responseFilterResult.closeConnection()) {
@@ -445,6 +447,7 @@ public class FilterHandler extends ChannelDuplexHandler {
                     .addKeyValue("apiKey", decodedFrame.apiKey())
                     .log("Filter drops request");
             releaseDiscarded(decodedFrame);
+            notifyDiscardedIfClientRequest(decodedFrame);
             // When a request is dropped, trigger reading the next request to keep the channel active
             inboundChannel.read();
             // errorResponse() drops a request that expects no response, after which the filter may still ask to close
@@ -465,6 +468,7 @@ public class FilterHandler extends ChannelDuplexHandler {
         }
         else {
             releaseDiscarded(decodedFrame);
+            notifyDiscardedIfClientRequest(decodedFrame);
         }
 
         if (requestFilterResult.closeConnection()) {
@@ -684,6 +688,19 @@ public class FilterHandler extends ChannelDuplexHandler {
                     .addKeyValue("apiKey", decodedFrame.apiKey())
                     .log("Filter attempted to short-circuit respond to message with no response in Kafka Protocol, dropping response");
             releaseDiscarded(decodedFrame);
+            notifyDiscardedIfClientRequest(decodedFrame);
+        }
+    }
+
+    private void notifyDiscardedIfClientRequest(DecodedRequestFrame<?> decodedFrame) {
+        if (!(decodedFrame instanceof InternalRequestFrame<?>)) {
+            clientConnectionStateMachine.onClientRequestDiscarded();
+        }
+    }
+
+    private void notifyDiscardedIfClientResponse(DecodedResponseFrame<?> decodedFrame) {
+        if (!(decodedFrame instanceof InternalResponseFrame<?>)) {
+            clientConnectionStateMachine.onClientRequestDiscarded();
         }
     }
 
