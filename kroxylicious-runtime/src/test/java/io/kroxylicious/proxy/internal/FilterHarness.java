@@ -142,10 +142,14 @@ public abstract class FilterHarness {
         var frontendAdapter = new ChannelDuplexHandler() {
             @Override
             public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-                if (!(msg instanceof InternalResponseFrame<?>)) {
+                boolean isInternal = msg instanceof InternalResponseFrame<?>;
+                if (!isInternal) {
                     clientConnectionStateMachine.onBeforeClientResponse(msg);
                 }
                 super.write(ctx, msg, promise);
+                if (!isInternal) {
+                    clientConnectionStateMachine.onClientResponseWritten();
+                }
             }
         };
         var handlers = Stream.concat(Stream.of(frontendAdapter), Stream.concat(filterHandlers, channelProcessors));

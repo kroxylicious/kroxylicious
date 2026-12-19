@@ -654,7 +654,7 @@ public class RoutingHandler extends ChannelDuplexHandler {
                                  int correlationId,
                                  long sequence) {
         // Branches that call deliverResponseFrame() write a response back to the client, where
-        // ClientConnectionStateMachine.onBeforeClientResponse() decrements the in-flight count.
+        // ClientConnectionStateMachine.onClientResponseWritten() decrements the in-flight count.
         // Terminal branches that send no frame to the client must call notifyRequestComplete() here
         // so the in-flight count does not leak.
         switch (rri) {

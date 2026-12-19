@@ -949,7 +949,7 @@ class RoutingHandlerTest {
         channel.writeInbound(produceFrame(CORRELATION_ID));
         channel.runPendingTasks();
 
-        // Then: response exits via channel outbound where onBeforeClientResponse decrements the count
+        // Then: response exits via channel outbound where onClientResponseWritten decrements the count
         assertThat((Object) channel.readOutbound()).isNotNull();
         verify(ccsm, never()).onRoutedRequestComplete();
     }

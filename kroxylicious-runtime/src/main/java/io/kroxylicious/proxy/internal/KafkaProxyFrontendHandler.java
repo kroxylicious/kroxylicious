@@ -256,6 +256,7 @@ public class KafkaProxyFrontendHandler
             throws Exception {
         clientConnectionStateMachine.onBeforeClientResponse(msg);
         super.write(ctx, msg, promise);
+        clientConnectionStateMachine.onClientResponseWritten();
     }
 
     /**

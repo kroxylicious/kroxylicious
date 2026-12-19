@@ -1518,6 +1518,7 @@ class ClientConnectionStateMachineTest {
                     .schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
             doAnswer(invocation -> {
                 clientConnectionStateMachine.onBeforeClientResponse(invocation.getArgument(0));
+                clientConnectionStateMachine.onClientResponseWritten();
                 return null;
             }).when(frontendHandler).forwardToClient(any());
         }
@@ -1925,7 +1926,7 @@ class ClientConnectionStateMachineTest {
         }
 
         @Test
-        void onBeforeClientResponseShouldDecrementAndFireDrainWhenCountReachesZero() {
+        void onClientResponseWrittenShouldDecrementAndFireDrainWhenCountReachesZero() {
             // Given
             stateMachineInForwarding();
             bumpClientInFlightCount();
@@ -1933,14 +1934,14 @@ class ClientConnectionStateMachineTest {
             assertThat(closedFuture).isNotCompleted();
 
             // When
-            clientConnectionStateMachine.onBeforeClientResponse(new Object());
+            clientConnectionStateMachine.onClientResponseWritten();
 
             // Then
             assertThat(closedFuture).isCompleted();
         }
 
         @Test
-        void onBeforeClientResponseShouldDecrementWithoutFiringDrainWhenCountStillPositive() {
+        void onClientResponseWrittenShouldDecrementWithoutFiringDrainWhenCountStillPositive() {
             // Given
             stateMachineInForwarding();
             bumpClientInFlightCount();
@@ -1949,7 +1950,7 @@ class ClientConnectionStateMachineTest {
             assertThat(closedFuture).isNotCompleted();
 
             // When
-            clientConnectionStateMachine.onBeforeClientResponse(new Object());
+            clientConnectionStateMachine.onClientResponseWritten();
 
             // Then: one decrement, one still in-flight
             assertThat(closedFuture).isNotCompleted();

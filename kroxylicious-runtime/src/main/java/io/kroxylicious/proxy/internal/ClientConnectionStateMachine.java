@@ -497,9 +497,8 @@ public class ClientConnectionStateMachine {
     }
 
     /**
-     * Callback from {@link KafkaProxyFrontendHandler} when a response is being written to the downstream client.
-     * Decrements the in-flight request count at the edge where the response exits the proxy runtime,
-     * symmetrically with {@link #onClientRequest(Object)}.
+     * Callback from {@link KafkaProxyFrontendHandler} before a response is written to the downstream client.
+     * Guards against internal responses leaking onto the client channel before the frame is encoded or written.
      *
      * @param msg the message being written to the client
      */
@@ -509,6 +508,14 @@ public class ClientConnectionStateMachine {
                     "onBeforeClientResponse received an unexpected response " + msg.getClass()
                             + ". This is indicative of a problem with the delivery of responses to internally generated requests to their originator.");
         }
+    }
+
+    /**
+     * Callback from {@link KafkaProxyFrontendHandler} immediately after a response has been written
+     * down the outbound pipeline toward the client, ensuring any drain-triggered close happens only
+     * after the final response has been handed off to the encoder/channel.
+     */
+    void onClientResponseWritten() {
         decrementInFlightCount();
     }
 
