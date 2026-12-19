@@ -1,0 +1,4 @@
+title: "build(deps): bump apicurio-registry.version from 3.3.6 to 3.4.0"
+type: build
+merge_requests:
+  - 5575
