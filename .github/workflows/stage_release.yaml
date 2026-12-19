@@ -158,6 +158,8 @@ jobs:
           RELEASE_VERSION: ${{ inputs.release-version }}
           DEVELOPMENT_VERSION: ${{ inputs.development-version }}
           RELEASE_BRANCH: ${{ inputs.branch }}
+          # Token-only git credential block. The same block is repeated in the add-changelog-entry-for-dependency-updates,
+          # create-release-branch, promote_release and stage_release workflows; keep every copy in sync.
           GIT_CONFIG_COUNT: "2"
           GIT_CONFIG_KEY_0: credential.helper
           # An empty value resets any inherited credential helpers, so only the helper below is used.

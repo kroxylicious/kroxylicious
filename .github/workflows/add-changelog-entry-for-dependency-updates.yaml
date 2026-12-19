@@ -113,6 +113,8 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           CHANGELOG_TOKEN: ${{ secrets.KROXYLICIOUS_CHANGELOG_TOKEN }}
+          # Token-only git credential block. The same block is repeated in the add-changelog-entry-for-dependency-updates,
+          # create-release-branch, promote_release and stage_release workflows; keep every copy in sync.
           GIT_CONFIG_COUNT: "2"
           GIT_CONFIG_KEY_0: credential.helper
           # An empty value resets any inherited credential helpers, so only the helper below is used.
@@ -138,6 +140,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           CHANGELOG_TOKEN: ${{ secrets.KROXYLICIOUS_CHANGELOG_TOKEN }}
+          # Token-only git credential block. The same block is repeated in the add-changelog-entry-for-dependency-updates,
+          # create-release-branch, promote_release and stage_release workflows; keep every copy in sync.
           GIT_CONFIG_COUNT: "2"
           GIT_CONFIG_KEY_0: credential.helper
           # An empty value resets any inherited credential helpers, so only the helper below is used.
