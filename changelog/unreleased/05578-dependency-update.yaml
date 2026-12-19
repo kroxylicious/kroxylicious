@@ -1,0 +1,4 @@
+title: "build(deps): bump com.google.re2j:re2j from 1.8 to 1.9"
+type: build
+merge_requests:
+  - 5578
