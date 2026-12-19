@@ -160,6 +160,7 @@ jobs:
           RELEASE_BRANCH: ${{ inputs.branch }}
           GIT_CONFIG_COUNT: "2"
           GIT_CONFIG_KEY_0: credential.helper
+          # An empty value resets any inherited credential helpers, so only the helper below is used.
           GIT_CONFIG_VALUE_0: ""
           GIT_CONFIG_KEY_1: credential.https://github.com.helper
           GIT_CONFIG_VALUE_1: '!f() { [ "$1" != get ] || printf "username=x-access-token\npassword=%s\n" "${GH_TOKEN}"; }; f'
