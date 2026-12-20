@@ -6,10 +6,14 @@
 
 package io.kroxylicious.kubernetes.operator.networkpolicy;
 
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import io.fabric8.kubernetes.api.model.networking.v1.IPBlock;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeer;
@@ -81,11 +85,13 @@ public final class PolicyTargets {
      * @param ingress the referenced ingress
      * @param proxyName the name of the proxy the policy applies to
      * @param path the path of the reference within the policy spec, for messages
+     * @param openShiftRoutesSupported whether the cluster supports the OpenShift {@code Route} API
      * @return a target, or an error target if the ingress cannot be used
      */
     public static PolicyTarget<KafkaProxyIngress> targetForIngress(KafkaProxyIngress ingress,
                                                                    String proxyName,
-                                                                   String path) {
+                                                                   String path,
+                                                                   boolean openShiftRoutesSupported) {
         if (!hasResolvedRefsTrue(Optional.ofNullable(ingress.getStatus()).map(s -> s.getConditions()).orElse(List.of()))) {
             return ErrorPolicyTarget.unresolvedRefs(
                     Condition.REASON_TRANSITIVE_REFS_NOT_FOUND,
@@ -111,7 +117,7 @@ public final class PolicyTargets {
             return new LoadBalancerIngressPolicyTarget(ingress);
         }
         else if (OpenShiftRouteIngressPolicyTarget.isOpenShiftRoute(ingress)) {
-            return new OpenShiftRouteIngressPolicyTarget(ingress);
+            return new OpenShiftRouteIngressPolicyTarget(ingress, openShiftRoutesSupported);
         }
         else {
             return ErrorPolicyTarget.notAccepted(Condition.REASON_INVALID,
@@ -231,6 +237,54 @@ public final class PolicyTargets {
         return peers.stream().anyMatch(peer -> peer.getIpBlock() == null
                 && peer.getNamespaceSelector() == null
                 && peer.getPodSelector() == null);
+    }
+
+    /**
+     * Returns the first {@code ipBlock} CIDR which is not a syntactically valid IPv4/IPv6 CIDR.
+     *
+     * @param peers the peers to inspect
+     * @return the first invalid CIDR, or empty if every {@code ipBlock} has a valid CIDR
+     */
+    public static Optional<String> firstInvalidIpBlockCidr(List<NetworkPolicyPeer> peers) {
+        return peers.stream()
+                .map(NetworkPolicyPeer::getIpBlock)
+                .filter(Objects::nonNull)
+                .map(IPBlock::getCidr)
+                .filter(Objects::nonNull)
+                .filter(cidr -> !isValidCidr(cidr))
+                .findFirst();
+    }
+
+    private static final Pattern IPV4_LITERAL = Pattern.compile(
+            "^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
+
+    private static boolean isValidCidr(String cidr) {
+        int slash = cidr.lastIndexOf('/');
+        if (slash <= 0 || slash == cidr.length() - 1) {
+            return false;
+        }
+        String address = cidr.substring(0, slash);
+        int maxPrefixLength = address.contains(":") ? 128 : 32;
+        try {
+            int prefixLength = Integer.parseInt(cidr.substring(slash + 1));
+            if (prefixLength < 0 || prefixLength > maxPrefixLength) {
+                return false;
+            }
+            // Avoid a name lookup: only literal IPv4 addresses are passed to InetAddress, and IPv6
+            // literals always contain a ':' so they cannot be mistaken for a hostname.
+            if (address.contains(":")) {
+                // getByName throws if the literal cannot be parsed as an IPv6 address.
+                InetAddress.getByName(address);
+                return true;
+            }
+            if (IPV4_LITERAL.matcher(address).matches()) {
+                return InetAddress.getByName(address) instanceof Inet4Address;
+            }
+            return false;
+        }
+        catch (NumberFormatException | UnknownHostException e) {
+            return false;
+        }
     }
 
     /**
