@@ -6,6 +6,7 @@
 package io.kroxylicious.it;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -70,6 +71,7 @@ class DynamicRoutingColdStartIT {
             // close the connection so the client reconnects (as EagerMetadataLearner does for direct routing).
             // It must not leave the request unanswered forever.
             ListGroupsResponseData answer = null;
+            var failures = new ArrayList<String>();
             for (int attempt = 0; attempt < MAX_ATTEMPTS && answer == null; attempt++) {
                 try (var client = tester.simpleTestClient(NODE_0_ADDRESS, true)) {
                     var future = client.get(new Request(ApiKeys.LIST_GROUPS, (short) 4, "cold-start", new ListGroupsRequestData()))
@@ -79,13 +81,15 @@ class DynamicRoutingColdStartIT {
                     }
                     catch (Exception e) {
                         // timed out, or the proxy closed the connection: reconnect and retry
+                        failures.add("attempt " + attempt + ": " + e);
                     }
                 }
             }
 
             // Then
             assertThat(answer)
-                    .as("a node-addressed request on a cold dynamic-routing proxy must be answered within %d connection attempts", MAX_ATTEMPTS)
+                    .as("a node-addressed request on a cold dynamic-routing proxy must be answered within %d connection attempts; failures: %s",
+                            MAX_ATTEMPTS, failures)
                     .isNotNull();
             assertThat(answer.errorCode()).isEqualTo(Errors.NONE.code());
         }
