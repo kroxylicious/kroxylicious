@@ -63,7 +63,6 @@ import io.kroxylicious.proxy.internal.filter.impl.BrokerAddressFilter;
 import io.kroxylicious.proxy.internal.filter.impl.EagerMetadataLearner;
 import io.kroxylicious.proxy.internal.net.BrokerEndpointBinding;
 import io.kroxylicious.proxy.internal.net.EndpointReconciler;
-import io.kroxylicious.proxy.internal.routing.DirectRouting;
 import io.kroxylicious.proxy.internal.routing.DynamicRouting;
 import io.kroxylicious.proxy.internal.routing.NodeIdMapping;
 import io.kroxylicious.proxy.internal.routing.RouteDescriptor;
@@ -395,11 +394,11 @@ public class KafkaProxyFrontendHandler
                 .createFilters(filterContext);
         filterAndInvokers.addAll(filterChain);
 
-        // EagerMetadataLearner is only applicable to direct-routing VCs. MetadataDiscoveryBrokerEndpointBinding
-        // returns restrictUpstreamToMetadataDiscovery()=true for any VC type with per-node ports, but its
-        // upstreamTarget() throws for dynamic routing — so the routing type must be checked explicitly here.
-        if (clientConnectionStateMachine.endpointBinding().restrictUpstreamToMetadataDiscovery()
-                && clientConnectionStateMachine.virtualCluster().routing() instanceof DirectRouting) {
+        // A binding that restricts upstream to metadata discovery means the proxy has not yet learned the real upstream
+        // address of this node. That applies to direct and dynamic routing alike: with dynamic routing the router's
+        // address resolver is also only populated from METADATA responses, so a client connecting straight to a
+        // broker (e.g. a consumer heartbeating its group coordinator) would otherwise never be answered.
+        if (clientConnectionStateMachine.endpointBinding().restrictUpstreamToMetadataDiscovery()) {
             filterAndInvokers.addAll(FilterAndInvoker.build("EagerMetadataLearner (internal)", new EagerMetadataLearner()));
         }
         filterAndInvokers
