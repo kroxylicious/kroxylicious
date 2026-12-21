@@ -18,7 +18,7 @@ Configuration:
   Loggers:
     Root:
       additivity: false
-      level: OFF
+      level: "OFF"
       AppenderRef:
         - ref: Console
     Logger:
