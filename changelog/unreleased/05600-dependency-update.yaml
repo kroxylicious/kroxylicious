@@ -1,0 +1,4 @@
+title: "build(deps): bump org.apache.maven:maven-plugin-api from 3.10.2 to 3.10.3"
+type: build
+merge_requests:
+  - 5600
