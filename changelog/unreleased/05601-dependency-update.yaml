@@ -1,0 +1,4 @@
+title: "build(deps-dev): bump com.google.protobuf:protobuf-java from 4.36.2 to 4.37.0"
+type: build
+merge_requests:
+  - 5601
