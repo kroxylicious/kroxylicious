@@ -19,7 +19,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * provided by a <a href="https://hub.docker.com/r/hashicorp/vault">Vault</a> container.
  */
 public class VaultTestKmsFacade extends AbstractVaultTestKmsFacade {
-    private static final String IMAGE = "hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6";
+    private static final String IMAGE = "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f";
     private static final DockerImageName HASHICORP_VAULT = DockerImageName.parse(IMAGE)
             .asCompatibleSubstituteFor(DockerImageName.parse(IMAGE.substring(0, IMAGE.indexOf("@"))));
 
