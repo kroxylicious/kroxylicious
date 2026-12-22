@@ -1,0 +1,4 @@
+title: "build(deps): bump org.wiremock:wiremock from 3.13.2 to 3.13.3"
+type: build
+merge_requests:
+  - 5592
