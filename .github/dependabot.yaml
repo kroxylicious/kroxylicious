@@ -19,7 +19,7 @@ updates:
       interval: "weekly"
       day: "saturday"
     # Default limit is 5, which is tight for a large project with many dependencies
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 20
   - package-ecosystem: "github-actions"
     rebase-strategy: "disabled" # Use manual rebasing to manage CI workload
     directory: "/"
@@ -29,6 +29,7 @@ updates:
       # Check for updates to GitHub Actions every week
       interval: "weekly"
       day: "saturday"
+    open-pull-requests-limit: 20 # Default is 5; see the maven entry above
     labels:
       - "dependencies"
       - "dev/github_actions"
@@ -44,6 +45,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "saturday"
+    open-pull-requests-limit: 20 # Default is 5; see the maven entry above
     labels:
       - "dependencies"
       - "dev/github_actions"
