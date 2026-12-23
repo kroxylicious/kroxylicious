@@ -272,7 +272,7 @@ class CipherTrustTestKmsFacadeTest {
     }
 
     @Test
-    void shouldSupportSeparateAdminAndLeastPrivilegeIdentitiesForRealServerMode() throws Exception {
+    void shouldSupportSeparateAdminAndLeastPrivilegeIdentitiesForRealServerMode() {
         var clientKeyPair = CertificateGenerator.generateRsaKeyPair();
         var clientCert = CertificateGenerator.generateSelfSignedX509Certificate(clientKeyPair);
         Path certPem = CertificateGenerator.generateCertPem(clientCert);
@@ -305,7 +305,8 @@ class CipherTrustTestKmsFacadeTest {
 
             try (CipherTrustTestKmsFacade verificationFacade = new CipherTrustTestKmsFacade(env::get)) {
                 verificationFacade.start();
-                assertThatThrownBy(() -> verificationFacade.getTestKekManager().read("real-lp-key"))
+                var testKekManager = verificationFacade.getTestKekManager();
+                assertThatThrownBy(() -> testKekManager.read("real-lp-key"))
                         .isInstanceOf(UnknownAliasException.class);
             }
         }
@@ -333,7 +334,8 @@ class CipherTrustTestKmsFacadeTest {
 
             try (CipherTrustTestKmsFacade verificationFacade = new CipherTrustTestKmsFacade(env::get)) {
                 verificationFacade.start();
-                assertThatThrownBy(() -> verificationFacade.getTestKekManager().read("single-identity-key"))
+                var testKekManager = verificationFacade.getTestKekManager();
+                assertThatThrownBy(() -> testKekManager.read("single-identity-key"))
                         .isInstanceOf(UnknownAliasException.class);
             }
         }
