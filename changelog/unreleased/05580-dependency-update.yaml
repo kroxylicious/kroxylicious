@@ -1,0 +1,4 @@
+title: "build(deps): bump maven.core.version from 3.10.0 to 3.10.3"
+type: build
+merge_requests:
+  - 5580

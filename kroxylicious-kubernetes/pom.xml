@@ -22,7 +22,7 @@
     <packaging>pom</packaging>
 
     <properties>
-        <josdk.version>5.7.0</josdk.version>
+        <josdk.version>5.7.1</josdk.version>
     </properties>
 
     <modules>

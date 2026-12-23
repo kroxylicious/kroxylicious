@@ -1,0 +1,4 @@
+title: "build(deps): bump kubernetes-client.version from 7.9.0 to 7.9.1"
+type: build
+merge_requests:
+  - 5595
