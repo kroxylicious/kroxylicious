@@ -11,11 +11,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
+import javax.net.ssl.SSLSession;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -39,11 +44,13 @@ import io.kroxylicious.proxy.internal.tls.ServerTlsCredentialSupplierContextImpl
 import io.kroxylicious.proxy.internal.tls.TestCertificateUtil;
 import io.kroxylicious.proxy.internal.tls.TlsCredentialsImpl;
 import io.kroxylicious.proxy.internal.util.ActivationToken;
+import io.kroxylicious.proxy.internal.util.NamedGroupResolver;
 import io.kroxylicious.proxy.model.VirtualClusterModel;
 import io.kroxylicious.proxy.service.HostPort;
 import io.kroxylicious.proxy.tls.ServerTlsCredentialSupplier;
 import io.kroxylicious.proxy.tls.TlsCredentials;
 
+import static io.micrometer.core.instrument.Metrics.globalRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -59,6 +66,22 @@ class ServerConnectionStateMachineTest {
 
     private static final HostPort REMOTE = new HostPort("broker", 9092);
     private static final String CLUSTER_NAME = "test-cluster";
+
+    private SimpleMeterRegistry simpleMeterRegistry;
+
+    @BeforeEach
+    void setUp() {
+        simpleMeterRegistry = new SimpleMeterRegistry();
+        globalRegistry.add(simpleMeterRegistry);
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (simpleMeterRegistry != null) {
+            simpleMeterRegistry.getMeters().forEach(globalRegistry::remove);
+            globalRegistry.remove(simpleMeterRegistry);
+        }
+    }
 
     private ServerConnectionStateMachine createScsm() {
         return createScsm(mock(Counter.class), mock(Counter.class), mock(Timer.class), mock(ActivationToken.class));
@@ -325,7 +348,7 @@ class ServerConnectionStateMachineTest {
     @Test
     void configureBootstrapShouldApplyDefaultConnectTimeout() {
         // Given
-        var clusterModel = new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty(), null, null),
+        var clusterModel = new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty(), null, null),
                 Optional.empty(), TlsCredentialSupplierManager.unconfigured());
         var scsm = createScsmWithMocks(mock(ClientConnectionStateMachine.class), mock(VirtualClusterModel.class), clusterModel);
         var inboundChannel = new EmbeddedChannel();
@@ -340,7 +363,7 @@ class ServerConnectionStateMachineTest {
     @Test
     void configureBootstrapShouldApplyConfiguredConnectTimeout() {
         // Given
-        var clusterModel = new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty(), null, Duration.ofSeconds(5)),
+        var clusterModel = new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty(), null, Duration.ofSeconds(5)),
                 Optional.empty(), TlsCredentialSupplierManager.unconfigured());
         var scsm = createScsmWithMocks(mock(ClientConnectionStateMachine.class), mock(VirtualClusterModel.class), clusterModel);
         var inboundChannel = new EmbeddedChannel();
@@ -355,8 +378,106 @@ class ServerConnectionStateMachineTest {
     // === TLS credential tests ===
 
     private static UpstreamClusterModel noTlsClusterModel() {
-        return new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty()),
+        return new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty()),
                 Optional.empty(), TlsCredentialSupplierManager.unconfigured());
+    }
+
+    private static UpstreamClusterModel namedClusterModel(String clusterName) {
+        return new UpstreamClusterModel(clusterName, new TargetCluster("broker:9092", Optional.empty()),
+                Optional.empty(), TlsCredentialSupplierManager.unconfigured());
+    }
+
+    private ServerConnectionStateMachine createConnectingScsm(UpstreamClusterModel upstreamClusterModel) {
+        var ccsm = mock(ClientConnectionStateMachine.class);
+        when(ccsm.sessionId()).thenReturn("test-session");
+        when(ccsm.clusterName()).thenReturn(CLUSTER_NAME);
+        var virtualCluster = mock(VirtualClusterModel.class);
+        return new ServerConnectionStateMachine(
+                REMOTE, ccsm, virtualCluster, CLUSTER_NAME, null,
+                mock(Counter.class), mock(Counter.class), mock(Timer.class), mock(ActivationToken.class),
+                upstreamClusterModel);
+    }
+
+    // === opened-connection metric tests ===
+
+    @Test
+    void shouldCountOpenedConnectionForPlaintextUpstream() {
+        // Given
+        var scsm = createConnectingScsm(namedClusterModel("my-target"));
+
+        // When
+        scsm.onServerActive(null);
+
+        // Then
+        assertThat(simpleMeterRegistry.get("kroxylicious_proxy_to_server_opened_connections")
+                .tag("virtual_cluster", CLUSTER_NAME)
+                .tag("target_cluster", "my-target")
+                .tag("tls_protocol", "")
+                .tag("tls_ciphersuite", "")
+                .tag("tls_named_group", "")
+                .counter())
+                .isNotNull()
+                .satisfies(counter -> assertThat(counter.count()).isEqualTo(1.0));
+    }
+
+    @Test
+    void shouldCountOpenedConnectionForTlsUpstream() {
+        // Given
+        var scsm = createConnectingScsm(namedClusterModel("my-target"));
+        var sslSession = mock(SSLSession.class);
+        when(sslSession.getProtocol()).thenReturn("TLSv1.3");
+        when(sslSession.getCipherSuite()).thenReturn("TLS_AES_256_GCM_SHA384");
+
+        // When
+        scsm.onServerActive(sslSession);
+
+        // Then
+        var counter = simpleMeterRegistry.get("kroxylicious_proxy_to_server_opened_connections")
+                .tag("virtual_cluster", CLUSTER_NAME)
+                .tag("target_cluster", "my-target")
+                .tag("tls_protocol", "TLSv1.3")
+                .tag("tls_ciphersuite", "TLS_AES_256_GCM_SHA384")
+                .counter();
+        assertThat(counter).isNotNull();
+        assertThat(counter.count()).isEqualTo(1.0);
+        // getNamedGroup() only exists from JDK 28 (JDK-8388519); assert the fallback only on JDKs that lack it.
+        String namedGroup = counter.getId().getTag("tls_named_group");
+        if (Runtime.version().feature() < 28) {
+            assertThat(namedGroup).isEqualTo(NamedGroupResolver.NOT_AVAILABLE);
+        }
+        else {
+            assertThat(namedGroup).isNotEmpty();
+        }
+    }
+
+    @Test
+    void shouldLabelInlineTargetClusterAsUnnamedInline() {
+        // Given
+        var scsm = createConnectingScsm(namedClusterModel(null));
+
+        // When
+        scsm.onServerActive(null);
+
+        // Then
+        assertThat(simpleMeterRegistry.get("kroxylicious_proxy_to_server_opened_connections")
+                .tag("virtual_cluster", CLUSTER_NAME)
+                .tag("target_cluster", "unnamed_inline")
+                .counter())
+                .isNotNull()
+                .satisfies(counter -> assertThat(counter.count()).isEqualTo(1.0));
+    }
+
+    @Test
+    void shouldNotCountOpenedConnectionWhenNotConnecting() {
+        // Given
+        var scsm = createConnectingScsm(namedClusterModel("my-target"));
+        scsm.close();
+
+        // When
+        scsm.onServerActive(null);
+
+        // Then
+        assertThat(simpleMeterRegistry.find("kroxylicious_proxy_to_server_opened_connections").counter()).isNull();
     }
 
     private ServerConnectionStateMachine createScsmWithMocks(ClientConnectionStateMachine ccsm,
@@ -389,7 +510,7 @@ class ServerConnectionStateMachineTest {
         var failingManager = mock(TlsCredentialSupplierManager.class);
         when(failingManager.isConfigured()).thenReturn(true);
         when(failingManager.getSupplier()).thenThrow(failure);
-        var clusterModel = new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty()),
+        var clusterModel = new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty()),
                 Optional.empty(), failingManager);
         var scsm = createScsmWithMocks(ccsm, virtualCluster, clusterModel);
 
@@ -880,7 +1001,7 @@ class ServerConnectionStateMachineTest {
         var virtualCluster = mock(VirtualClusterModel.class);
         when(ccsm.sessionId()).thenReturn("test-session");
         when(ccsm.clusterName()).thenReturn(CLUSTER_NAME);
-        var clusterModel = new UpstreamClusterModel(new TargetCluster("broker:9092", Optional.empty()),
+        var clusterModel = new UpstreamClusterModel(null, new TargetCluster("broker:9092", Optional.empty()),
                 Optional.of(mock(SslContext.class)), TlsCredentialSupplierManager.unconfigured());
         var scsm = new ServerConnectionStateMachine(
                 REMOTE, ccsm, virtualCluster, CLUSTER_NAME, null,
@@ -904,7 +1025,7 @@ class ServerConnectionStateMachineTest {
         var outboundHolder = new EmbeddedChannel[1];
         var namedGroups = new AllowDeny<>(List.of("x25519", "secp256r1"), null);
         var tls = new Tls(null, null, null, null, null, namedGroups);
-        var clusterModel = UpstreamClusterModel.build(new TargetCluster("broker:9092", Optional.of(tls)), null);
+        var clusterModel = UpstreamClusterModel.build(null, new TargetCluster("broker:9092", Optional.of(tls)), null);
         var scsm = createConnectableScsm(ccsm, virtualCluster, outboundHolder, clusterModel);
 
         // When

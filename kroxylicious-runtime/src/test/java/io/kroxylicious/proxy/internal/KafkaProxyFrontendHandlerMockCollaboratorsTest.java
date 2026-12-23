@@ -104,6 +104,7 @@ class KafkaProxyFrontendHandlerMockCollaboratorsTest {
         when(virtualCluster.getClusterName()).thenReturn(CLUSTER_NAME);
         when(virtualCluster.filterChainFactory()).thenReturn(FilterChainFactory.empty());
         when(endpointGateway.virtualCluster()).thenReturn(virtualCluster);
+        when(endpointGateway.name()).thenReturn("gateway");
         when(endpointBinding.endpointGateway()).thenReturn(endpointGateway);
         when(clientConnectionStateMachine.endpointBinding()).thenReturn(endpointBinding);
         when(clientConnectionStateMachine.virtualCluster()).thenReturn(virtualCluster);

@@ -1,0 +1,8 @@
+title: "feat(runtime): metrics and connection log for negotiated TLS parameters"
+type: added
+issues:
+  - 5491
+important_notes:
+  - "New counters `kroxylicious_client_to_proxy_opened_connections_total` (labels: virtual_cluster, gateway, tls_protocol, tls_ciphersuite, tls_named_group) and `kroxylicious_proxy_to_server_opened_connections_total` (labels: virtual_cluster, target_cluster, tls_protocol, tls_ciphersuite, tls_named_group) count connections once established. For plain connections the tls_* labels are empty. tls_named_group is `not_available` on JDKs older than 28."
+  - "Each established connection is logged once at INFO on the `kroxylicious.proxy.connection` logger. Set the level with `KROXYLICIOUS_CONNECTION_LOG_LEVEL` (defaults to `KROXYLICIOUS_APP_LOG_LEVEL`)."
+  - "`kroxylicious_client_to_proxy_connections_total` and `kroxylicious_proxy_to_server_connections_total` are deprecated in favour of the new counters and will be removed in a future release, as set out in the deprecation policy."

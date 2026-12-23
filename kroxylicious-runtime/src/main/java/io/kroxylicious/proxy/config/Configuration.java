@@ -266,14 +266,15 @@ public record Configuration(
             var clusterModels = new HashMap<String, UpstreamClusterModel>();
             for (var entry : allRouteDescriptors.entrySet()) {
                 if (entry.getValue().targetsCluster()) {
-                    clusterModels.put(entry.getKey(), UpstreamClusterModel.build(entry.getValue().targetCluster(), pfr));
+                    clusterModels.put(entry.getKey(), UpstreamClusterModel.build(entry.getValue().clusterName(), entry.getValue().targetCluster(), pfr));
                 }
             }
             routing = new DynamicRouting(virtualCluster.router(), routeDescriptors, allRouteDescriptors, routerChainFactory, clusterModels);
         }
         else {
             var targetCluster = resolveDirectTargetCluster(virtualCluster, clustersByName);
-            routing = new DirectRouting(DirectRouting.routeName(virtualCluster.name()), UpstreamClusterModel.build(targetCluster, pfr));
+            routing = new DirectRouting(DirectRouting.routeName(virtualCluster.name()),
+                    UpstreamClusterModel.build(virtualCluster.namedTargetCluster(), targetCluster, pfr));
         }
 
         VirtualClusterModel virtualClusterModel = new VirtualClusterModel(virtualCluster.name(),
@@ -341,7 +342,7 @@ public record Configuration(
                             List<NamedFilterDefinition> routeFilters = route.filters() != null
                                     ? resolveFilterNames(filterDefinitionsByName, route.filters())
                                     : List.of();
-                            return new RouteDescriptor(route.name(), route.id(), tc, route.router(), routeFilters);
+                            return new RouteDescriptor(route.name(), route.id(), tc, route.cluster(), route.router(), routeFilters);
                         }));
     }
 

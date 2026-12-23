@@ -31,7 +31,7 @@ public record DirectRouting(String routeName, UpstreamClusterModel upstreamClust
      * @param targetCluster the statically-configured upstream cluster
      */
     public DirectRouting(String routeName, TargetCluster targetCluster) {
-        this(routeName, new UpstreamClusterModel(targetCluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured()));
+        this(routeName, new UpstreamClusterModel(null, targetCluster, Optional.empty(), TlsCredentialSupplierManager.unconfigured()));
     }
 
     /**

@@ -36,6 +36,7 @@ import io.kroxylicious.proxy.config.tls.TrustStore;
 import io.kroxylicious.proxy.internal.config.Feature;
 import io.kroxylicious.proxy.internal.config.Features;
 import io.kroxylicious.testing.integration.tester.KroxyliciousTesters;
+import io.kroxylicious.testing.integration.tester.SimpleMetricAssert;
 import io.kroxylicious.testing.kafka.api.KafkaCluster;
 import io.kroxylicious.testing.kafka.clients.CloseableAdmin;
 import io.kroxylicious.testing.kafka.common.BrokerCluster;
@@ -44,8 +45,14 @@ import io.kroxylicious.testing.kafka.junit5ext.KafkaClusterExtension;
 import io.kroxylicious.testing.kafka.junit5ext.Name;
 import io.kroxylicious.testing.kafka.junit5ext.Topic;
 
+import static io.kroxylicious.proxy.internal.util.Metrics.TARGET_CLUSTER_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.TLS_CIPHERSUITE_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.TLS_NAMED_GROUP_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.TLS_PROTOCOL_LABEL;
+import static io.kroxylicious.proxy.internal.util.Metrics.VIRTUAL_CLUSTER_LABEL;
 import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.baseConfigurationBuilder;
 import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.defaultPortIdentifiesNodeGatewayBuilder;
+import static io.kroxylicious.testing.integration.tester.SimpleMetricAssert.assertThat;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -62,6 +69,8 @@ class RoutingTlsIT {
     private static final String PLAIN_ROUTE = "plain-route";
     private static final String TLS_CLUSTER_DEF = "tls-cluster";
     private static final String PLAIN_CLUSTER_DEF = "plain-cluster";
+    private static final String VIRTUAL_CLUSTER_NAME = "routing-tls-vc";
+    private static final String PROXY_TO_SERVER_OPENED_CONNECTIONS = "kroxylicious_proxy_to_server_opened_connections_total";
 
     private io.kroxylicious.proxy.config.tls.Tls upstreamTlsConfig(KafkaCluster tlsCluster) {
         var truststore = (String) tlsCluster.getKafkaClientConfiguration().get(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG);
@@ -78,10 +87,14 @@ class RoutingTlsIT {
 
         // When: produce and consume through the proxy
         try (var tester = KroxyliciousTesters.newBuilder(config).setFeatures(ROUTING_ENABLED).createDefaultKroxyliciousTester();
+                var managementClient = tester.getManagementClient();
                 var producer = tester.producer();
                 var consumer = tester.consumer(
                         Map.of(ConsumerConfig.GROUP_ID_CONFIG, "routing-tls-single",
                                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"))) {
+
+            assertThat(managementClient.scrapeMetrics())
+                    .hasNoMetricMatching(PROXY_TO_SERVER_OPENED_CONNECTIONS, Map.of());
 
             assertThat(producer.send(new ProducerRecord<>(topic.name(), "k", "tls-value")))
                     .succeedsWithin(Duration.ofSeconds(10));
@@ -95,6 +108,17 @@ class RoutingTlsIT {
                     .singleElement()
                     .extracting(ConsumerRecord::value)
                     .isEqualTo("tls-value");
+
+            // and the upstream opened-connection counter carries the TLS route's target cluster and negotiated TLS parameters
+            var serverOpened = assertThat(managementClient.scrapeMetrics())
+                    .withUniqueMetric(PROXY_TO_SERVER_OPENED_CONNECTIONS, Map.of(
+                            VIRTUAL_CLUSTER_LABEL, VIRTUAL_CLUSTER_NAME,
+                            TARGET_CLUSTER_LABEL, TLS_CLUSTER_DEF));
+            serverOpened.value().isGreaterThanOrEqualTo(1.0);
+            serverOpened.labels()
+                    .hasEntrySatisfying(TLS_PROTOCOL_LABEL, value -> assertThat(value).isNotEmpty())
+                    .hasEntrySatisfying(TLS_CIPHERSUITE_LABEL, value -> assertThat(value).isNotEmpty());
+            assertTlsNamedGroupLabel(serverOpened);
         }
     }
 
@@ -148,10 +172,14 @@ class RoutingTlsIT {
 
         // When: produce and consume through the proxy
         try (var tester = KroxyliciousTesters.newBuilder(config).setFeatures(ROUTING_ENABLED).createDefaultKroxyliciousTester();
+                var managementClient = tester.getManagementClient();
                 var producer = tester.producer();
                 var consumer = tester.consumer(
                         Map.of(ConsumerConfig.GROUP_ID_CONFIG, "routing-tls-mixed-to-plain",
                                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"))) {
+
+            assertThat(managementClient.scrapeMetrics())
+                    .hasNoMetricMatching(PROXY_TO_SERVER_OPENED_CONNECTIONS, Map.of());
 
             assertThat(producer.send(new ProducerRecord<>(topic.name(), "k", "plain-via-mixed")))
                     .succeedsWithin(Duration.ofSeconds(10));
@@ -165,6 +193,17 @@ class RoutingTlsIT {
                     .singleElement()
                     .extracting(ConsumerRecord::value)
                     .isEqualTo("plain-via-mixed");
+
+            // and the upstream opened-connection counter carries the plain route's target cluster and empty TLS labels
+            assertThat(managementClient.scrapeMetrics())
+                    .withUniqueMetric(PROXY_TO_SERVER_OPENED_CONNECTIONS, Map.of(
+                            VIRTUAL_CLUSTER_LABEL, VIRTUAL_CLUSTER_NAME,
+                            TARGET_CLUSTER_LABEL, PLAIN_CLUSTER_DEF,
+                            TLS_PROTOCOL_LABEL, "",
+                            TLS_CIPHERSUITE_LABEL, "",
+                            TLS_NAMED_GROUP_LABEL, ""))
+                    .value()
+                    .isGreaterThanOrEqualTo(1.0);
         }
     }
 
@@ -217,6 +256,18 @@ class RoutingTlsIT {
         }
     }
 
+    // On JDKs before 28 the SSLSession named-group API (JDK-8388519) is absent, so the proxy records
+    // "not_available"; from JDK 28 the negotiated group is available and non-empty.
+    private static void assertTlsNamedGroupLabel(SimpleMetricAssert metric) {
+        if (Runtime.version().feature() < 28) {
+            metric.labels().containsEntry(TLS_NAMED_GROUP_LABEL, "not_available");
+        }
+        else {
+            metric.labels().hasEntrySatisfying(TLS_NAMED_GROUP_LABEL,
+                    value -> assertThat(value).isNotEmpty().isNotEqualTo("not_available"));
+        }
+    }
+
     private ConfigurationBuilder buildConfig(ClusterDefinition clusterDef, List<RouteDefinition> routes, String selectedRoute) {
         return buildConfig(List.of(clusterDef), routes, selectedRoute);
     }
@@ -226,14 +277,22 @@ class RoutingTlsIT {
         var routerDef = new RouterDefinition(ROUTER_NAME, PassThroughRouterFactory.class.getName(), routerConfig, routes);
 
         var vc = new VirtualClusterBuilder()
-                .withName("routing-tls-vc")
+                .withName(VIRTUAL_CLUSTER_NAME)
                 .withTarget(new RouteTarget(null, ROUTER_NAME))
                 .addToGateways(defaultPortIdentifiesNodeGatewayBuilder("localhost:9192").build())
                 .build();
 
+        // @formatter:off
         var builder = baseConfigurationBuilder()
+                .withNewManagement()
+                    .withNewEndpoints()
+                        .withNewPrometheus()
+                        .endPrometheus()
+                    .endEndpoints()
+                .endManagement()
                 .addToRouterDefinitions(routerDef)
                 .addToVirtualClusters(vc);
+        // @formatter:on
         clusterDefs.forEach(builder::addToClusterDefinitions);
         return builder;
     }
