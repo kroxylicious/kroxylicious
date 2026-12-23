@@ -1,0 +1,4 @@
+title: "build(deps): bump asciidoctorj.version from 3.0.1 to 3.1.0"
+type: build
+merge_requests:
+  - 5597
