@@ -39,6 +39,7 @@ import io.kroxylicious.proxy.HostPortConverter;
 import io.kroxylicious.proxy.bootstrap.BootstrapSelectionStrategy;
 import io.kroxylicious.proxy.bootstrap.FixedBootstrapSelectionStrategy;
 import io.kroxylicious.proxy.config.TargetCluster;
+import io.kroxylicious.proxy.model.VirtualClusterModel;
 import io.kroxylicious.proxy.service.HostPort;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,6 +51,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mock.Strictness.LENIENT;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -76,6 +78,9 @@ class EndpointRegistryTest {
     private EndpointGateway virtualClusterModel1;
     @Mock(strictness = LENIENT)
     private EndpointGateway virtualClusterModel2;
+    /** A distinct instance that is configured to be content-identical to {@link #virtualClusterModel1}. */
+    @Mock(strictness = LENIENT)
+    private EndpointGateway virtualClusterModel1Twin;
     private final ProxyNodeId.Bootstrap vc1BootstrapNodeId = new ProxyNodeId.Bootstrap(virtualClusterModel1);
 
     @Test
@@ -212,6 +217,177 @@ class EndpointRegistryTest {
 
         assertThat(endpointRegistry.isRegistered(virtualClusterModel1)).isFalse();
         assertThat(endpointRegistry.listeningChannelCount()).isZero();
+    }
+
+    @Test
+    void registerContentIdenticalGatewayIsIdempotent() throws Exception {
+        // Given
+        configureVirtualClusterMock(virtualClusterModel1, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false);
+        configureVirtualClusterMock(virtualClusterModel1Twin, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false);
+        identifyAs(virtualClusterModel1Twin, "cluster1", "default");
+        identifyAs(virtualClusterModel1, "cluster1", "default");
+        var rf1 = endpointRegistry.registerVirtualCluster(virtualClusterModel1).toCompletableFuture();
+        verifyBindRequests(createTestDefaultNetworkBindRequest(DOWNSTREAM_BOOTSTRAP.port(), false));
+
+        // When
+        var rf2 = endpointRegistry.registerVirtualCluster(virtualClusterModel1Twin).toCompletableFuture();
+
+        // Then
+        verifyBindRequests();
+        verifyVirtualClusterRegisterFuture(DOWNSTREAM_BOOTSTRAP.port(), false, rf1);
+        verifyVirtualClusterRegisterFuture(DOWNSTREAM_BOOTSTRAP.port(), false, rf2);
+        assertThat(endpointRegistry.listeningChannelCount()).isEqualTo(1);
+    }
+
+    @Test
+    void deregisterWithContentIdenticalPortGatewayReleasesBinding() {
+        // Given
+        configureVirtualClusterMock(virtualClusterModel1, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false, false,
+                Map.of(0, DOWNSTREAM_BROKER_0), new FixedBootstrapSelectionStrategy(0));
+        configureVirtualClusterMock(virtualClusterModel1Twin, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false, false,
+                Map.of(0, DOWNSTREAM_BROKER_0), new FixedBootstrapSelectionStrategy(0));
+        identifyAs(virtualClusterModel1, "cluster1", "default");
+        identifyAs(virtualClusterModel1Twin, "cluster1", "default");
+        endpointRegistry.registerVirtualCluster(virtualClusterModel1);
+        verifyBindRequests(createTestDefaultNetworkBindRequest(DOWNSTREAM_BOOTSTRAP.port(), false),
+                createTestDefaultNetworkBindRequest(DOWNSTREAM_BROKER_0.port(), false));
+
+        // When
+        var df = endpointRegistry.deregisterVirtualCluster(virtualClusterModel1Twin).toCompletableFuture();
+
+        // Then
+        verifyUnbindRequests(createTestNetworkUnbindRequest(DOWNSTREAM_BOOTSTRAP.port(), false),
+                createTestNetworkUnbindRequest(DOWNSTREAM_BROKER_0.port(), false));
+        assertThat(df).isCompleted();
+        assertThat(endpointRegistry.isRegistered(virtualClusterModel1)).isFalse();
+        assertThat(endpointRegistry.listeningChannelCount()).isZero();
+    }
+
+    @Test
+    void deregisterWithContentIdenticalSniGatewayReleasesOnlyItsOwnRoute() {
+        // Given
+        configureVirtualClusterMock(virtualClusterModel1, SNI_DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, true);
+        configureVirtualClusterMock(virtualClusterModel1Twin, SNI_DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, true);
+        configureVirtualClusterMock(virtualClusterModel2, DOWNSTREAM_BOOTSTRAP_DIFF_SNI, UPSTREAM_BOOTSTRAP, true);
+        identifyAs(virtualClusterModel1, "cluster1", "default");
+        identifyAs(virtualClusterModel1Twin, "cluster1", "default");
+        endpointRegistry.registerVirtualCluster(virtualClusterModel1);
+        endpointRegistry.registerVirtualCluster(virtualClusterModel2);
+        verifyBindRequests(createTestDefaultNetworkBindRequest(SNI_DOWNSTREAM_BOOTSTRAP.port(), true));
+        assertThat(endpointRegistry.listeningChannelCount()).isEqualTo(1);
+
+        // When
+        var df = endpointRegistry.deregisterVirtualCluster(virtualClusterModel1Twin).toCompletableFuture();
+
+        // Then
+        assertThat(df).isCompleted();
+        assertThat(endpointRegistry.isRegistered(virtualClusterModel1)).isFalse();
+        // the other gateway shares the acceptor port, so it must survive
+        assertThat(endpointRegistry.isRegistered(virtualClusterModel2)).isTrue();
+        assertThat(endpointRegistry.listeningChannelCount()).isEqualTo(1);
+        verifyUnbindRequests();
+    }
+
+    @Test
+    void deregisterWithContentIdenticalSniGatewayUnbindsSharedPortWhenLastRouteGoes() {
+        // Given
+        configureVirtualClusterMock(virtualClusterModel1, SNI_DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, true);
+        configureVirtualClusterMock(virtualClusterModel1Twin, SNI_DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, true);
+        identifyAs(virtualClusterModel1, "cluster1", "default");
+        identifyAs(virtualClusterModel1Twin, "cluster1", "default");
+        endpointRegistry.registerVirtualCluster(virtualClusterModel1);
+        verifyBindRequests(createTestDefaultNetworkBindRequest(SNI_DOWNSTREAM_BOOTSTRAP.port(), true));
+
+        // When
+        var df = endpointRegistry.deregisterVirtualCluster(virtualClusterModel1Twin).toCompletableFuture();
+
+        // Then
+        verifyUnbindRequests(createTestNetworkUnbindRequest(SNI_DOWNSTREAM_BOOTSTRAP.port(), true));
+        assertThat(df).isCompleted();
+        assertThat(endpointRegistry.isRegistered(virtualClusterModel1)).isFalse();
+        assertThat(endpointRegistry.listeningChannelCount()).isZero();
+    }
+
+    @Test
+    void reregisterAfterDeregisteringWithContentIdenticalGatewayRebindsPort() throws Exception {
+        // Given
+        configureVirtualClusterMock(virtualClusterModel1, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false);
+        configureVirtualClusterMock(virtualClusterModel1Twin, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false);
+        identifyAs(virtualClusterModel1, "cluster1", "default");
+        identifyAs(virtualClusterModel1Twin, "cluster1", "default");
+        endpointRegistry.registerVirtualCluster(virtualClusterModel1);
+        verifyBindRequests(createTestDefaultNetworkBindRequest(DOWNSTREAM_BOOTSTRAP.port(), false));
+        endpointRegistry.deregisterVirtualCluster(virtualClusterModel1Twin);
+        verifyUnbindRequests(createTestNetworkUnbindRequest(DOWNSTREAM_BOOTSTRAP.port(), false));
+
+        // When
+        var rf = endpointRegistry.registerVirtualCluster(virtualClusterModel1Twin).toCompletableFuture();
+
+        // Then
+        verifyBindRequests(createTestDefaultNetworkBindRequest(DOWNSTREAM_BOOTSTRAP.port(), false));
+        verifyVirtualClusterRegisterFuture(DOWNSTREAM_BOOTSTRAP.port(), false, rf);
+        assertThat(endpointRegistry.isRegistered(virtualClusterModel1Twin)).isTrue();
+        assertThat(endpointRegistry.listeningChannelCount()).isEqualTo(1);
+    }
+
+    @Test
+    void deregisterGatewayWithDifferentBootstrapPortLeavesRegisteredGatewayAlone() {
+        // Given
+        configureVirtualClusterMock(virtualClusterModel1, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false);
+        configureVirtualClusterMock(virtualClusterModel1Twin, DOWNSTREAM_BOOTSTRAP_DIFF_PORT, UPSTREAM_BOOTSTRAP, false);
+        identifyAs(virtualClusterModel1, "cluster1", "default");
+        identifyAs(virtualClusterModel1Twin, "cluster1", "default");
+        endpointRegistry.registerVirtualCluster(virtualClusterModel1);
+        verifyBindRequests(createTestDefaultNetworkBindRequest(DOWNSTREAM_BOOTSTRAP.port(), false));
+
+        // When
+        var df = endpointRegistry.deregisterVirtualCluster(virtualClusterModel1Twin).toCompletableFuture();
+
+        // Then
+        assertThat(df).isCompleted();
+        verifyUnbindRequests();
+        assertThat(endpointRegistry.isRegistered(virtualClusterModel1)).isTrue();
+        assertThat(endpointRegistry.listeningChannelCount()).isEqualTo(1);
+    }
+
+    @Test
+    void deregisterGatewayWithDifferentSniHostnameLeavesRegisteredGatewayAlone() {
+        // Given
+        configureVirtualClusterMock(virtualClusterModel1, SNI_DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, true);
+        configureVirtualClusterMock(virtualClusterModel1Twin, DOWNSTREAM_BOOTSTRAP_DIFF_SNI, UPSTREAM_BOOTSTRAP, true);
+        identifyAs(virtualClusterModel1, "cluster1", "default");
+        identifyAs(virtualClusterModel1Twin, "cluster1", "default");
+        endpointRegistry.registerVirtualCluster(virtualClusterModel1);
+        verifyBindRequests(createTestDefaultNetworkBindRequest(SNI_DOWNSTREAM_BOOTSTRAP.port(), true));
+
+        // When
+        var df = endpointRegistry.deregisterVirtualCluster(virtualClusterModel1Twin).toCompletableFuture();
+
+        // Then
+        assertThat(df).isCompleted();
+        verifyUnbindRequests();
+        assertThat(endpointRegistry.isRegistered(virtualClusterModel1)).isTrue();
+        assertThat(endpointRegistry.listeningChannelCount()).isEqualTo(1);
+    }
+
+    @Test
+    void deregisterGatewayWithSameBindingButDifferentNameLeavesRegisteredGatewayAlone() {
+        // Given
+        configureVirtualClusterMock(virtualClusterModel1, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false);
+        configureVirtualClusterMock(virtualClusterModel1Twin, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false);
+        identifyAs(virtualClusterModel1, "cluster1", "default");
+        identifyAs(virtualClusterModel1Twin, "cluster2", "default");
+        endpointRegistry.registerVirtualCluster(virtualClusterModel1);
+        verifyBindRequests(createTestDefaultNetworkBindRequest(DOWNSTREAM_BOOTSTRAP.port(), false));
+
+        // When
+        var df = endpointRegistry.deregisterVirtualCluster(virtualClusterModel1Twin).toCompletableFuture();
+
+        // Then
+        assertThat(df).isCompleted();
+        verifyUnbindRequests();
+        assertThat(endpointRegistry.isRegistered(virtualClusterModel1)).isTrue();
+        assertThat(endpointRegistry.listeningChannelCount()).isEqualTo(1);
     }
 
     @Test
@@ -999,6 +1175,7 @@ class EndpointRegistryTest {
     @Test
     void upstreamAddressReturnsEmptyForUnregisteredGateway() {
         // Given: nothing registered
+        configureVirtualClusterMock(virtualClusterModel1, DOWNSTREAM_BOOTSTRAP, UPSTREAM_BOOTSTRAP, false);
 
         // When / Then
         assertThat(endpointRegistry.upstreamAddress(virtualClusterModel1, 0)).isEmpty();
@@ -1126,6 +1303,7 @@ class EndpointRegistryTest {
         when(gateway.getBindAddress()).thenReturn(bindAddress);
         var targetCluster = new TargetCluster(upstreamBootstrap.toString(), Optional.empty(), selectionStrategy, null);
         when(gateway.targetCluster()).thenReturn(targetCluster);
+        identifyAs(gateway, mockingDetails(gateway).getMockCreationSettings().getMockName().toString(), "default");
 
         var bindingSpec = mock(BindingSpec.class);
         lenient().when(bindingSpec.getBootstrapBindAddress()).thenReturn(downstreamBootstrap);
@@ -1149,6 +1327,13 @@ class EndpointRegistryTest {
         }
         lenient().when(gateway.addressingSpec()).thenReturn(addressingSpec);
         addressingSpecs.put(gateway, addressingSpec);
+    }
+
+    private static void identifyAs(EndpointGateway gateway, String clusterName, String gatewayName) {
+        var virtualCluster = mock(VirtualClusterModel.class);
+        lenient().when(virtualCluster.getClusterName()).thenReturn(clusterName);
+        lenient().when(gateway.virtualCluster()).thenReturn(virtualCluster);
+        lenient().when(gateway.name()).thenReturn(gatewayName);
     }
 
     private void verifyVirtualClusterRegisterFuture(int expectedPort, boolean expectedTls, CompletableFuture<Endpoint> future) throws Exception {

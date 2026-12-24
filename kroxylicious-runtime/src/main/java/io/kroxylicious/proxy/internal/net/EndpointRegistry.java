@@ -115,21 +115,59 @@ public class EndpointRegistry implements EndpointReconciler, EndpointBindingReso
 
     }
 
-    private record VirtualClusterRecord(CompletionStage<Endpoint> registrationStage, AtomicReference<ReconciliationRecord> reconciliationRecord,
+    /**
+     * Identifies a gateway by what it intrinsically is, rather than by object identity, so that two
+     * {@link EndpointGateway} instances describing the same gateway are treated as one by the registry.
+     * <p>
+     * The key combines the owning virtual cluster's name and the gateway's name (so two different
+     * gateways that want the same network binding are never conflated: that is a genuine conflict
+     * which is reported when the second one tries to bind) with the gateway's configured binding:
+     * the bind address, the bootstrap address and the per-node discovery addresses.
+     * For a port-addressed gateway that is the bind address and its ports; for an SNI-addressed
+     * gateway the bootstrap address is the shared acceptor port and the bootstrap SNI hostname.
+     * All of these are fixed by configuration, so the key is stable for the life of the gateway.
+     *
+     * @param clusterName name of the virtual cluster the gateway belongs to
+     * @param gatewayName name of the gateway within the virtual cluster
+     * @param bindAddress network interface to bind, or null for the 'any' address
+     * @param bootstrapBindAddress configured bootstrap bind address (host and port, port may be zero)
+     * @param nodeBindAddresses configured per-node discovery bind addresses, keyed by node id
+     */
+    private record GatewayKey(String clusterName, String gatewayName, @Nullable String bindAddress, HostPort bootstrapBindAddress,
+                              Map<Integer, HostPort> nodeBindAddresses) {
+        private static GatewayKey of(EndpointGateway gateway) {
+            var bindingSpec = gateway.bindingSpec();
+            return new GatewayKey(gateway.virtualCluster().getClusterName(),
+                    gateway.name(),
+                    bindingSpec.getBindAddress().orElse(null),
+                    bindingSpec.getBootstrapBindAddress(),
+                    Map.copyOf(bindingSpec.nodeBindAddresses()));
+        }
+    }
+
+    /**
+     * Registration state of a gateway.
+     *
+     * @param gateway the gateway instance that was registered. The registry uses this instance, rather than
+     * whichever equivalent instance a caller supplies, for all binding bookkeeping.
+     */
+    private record VirtualClusterRecord(EndpointGateway gateway, CompletionStage<Endpoint> registrationStage,
+                                        AtomicReference<ReconciliationRecord> reconciliationRecord,
                                         AtomicReference<CompletionStage<Void>> deregistrationStage) {
         private VirtualClusterRecord {
+            Objects.requireNonNull(gateway);
             Objects.requireNonNull(registrationStage);
             Objects.requireNonNull(reconciliationRecord);
             Objects.requireNonNull(deregistrationStage);
         }
 
-        private static VirtualClusterRecord create(CompletionStage<Endpoint> stage) {
-            return new VirtualClusterRecord(stage, new AtomicReference<>(), new AtomicReference<>());
+        private static VirtualClusterRecord create(EndpointGateway gateway, CompletionStage<Endpoint> stage) {
+            return new VirtualClusterRecord(gateway, stage, new AtomicReference<>(), new AtomicReference<>());
         }
     }
 
-    /** Registry of virtual clusters that have been registered */
-    private final Map<EndpointGateway, VirtualClusterRecord> registeredVirtualClusters = new ConcurrentHashMap<>();
+    /** Registry of virtual clusters that have been registered, keyed by the gateway's intrinsic identity (not object identity) */
+    private final Map<GatewayKey, VirtualClusterRecord> registeredVirtualClusters = new ConcurrentHashMap<>();
 
     private record ListeningChannelRecord(CompletionStage<Channel> bindingStage, AtomicReference<CompletionStage<Void>> unbindingStage) {
         private ListeningChannelRecord {
@@ -177,8 +215,9 @@ public class EndpointRegistry implements EndpointReconciler, EndpointBindingReso
     public CompletionStage<Endpoint> registerVirtualCluster(EndpointGateway virtualClusterModel) {
         Objects.requireNonNull(virtualClusterModel, VIRTUAL_CLUSTER_CANNOT_BE_NULL_MESSAGE);
 
-        var vcr = VirtualClusterRecord.create(new CompletableFuture<>());
-        var current = registeredVirtualClusters.putIfAbsent(virtualClusterModel, vcr);
+        var vcr = VirtualClusterRecord.create(virtualClusterModel, new CompletableFuture<>());
+        var gatewayKey = GatewayKey.of(virtualClusterModel);
+        var current = registeredVirtualClusters.putIfAbsent(gatewayKey, vcr);
         if (current != null) {
             var deregistration = current.deregistrationStage().get();
             if (deregistration != null) {
@@ -256,7 +295,7 @@ public class EndpointRegistry implements EndpointReconciler, EndpointBindingReso
                                 .addKeyValue("originalError", originalFailure.getMessage())
                                 .log("Secondary error occurred whilst handling a previous registration error");
                     }
-                    registeredVirtualClusters.remove(virtualClusterModel);
+                    registeredVirtualClusters.remove(GatewayKey.of(virtualClusterModel));
                     removeVirtualNodeEntries(virtualClusterModel);
                     future.completeExceptionally(originalFailure);
                     return null;
@@ -274,11 +313,14 @@ public class EndpointRegistry implements EndpointReconciler, EndpointBindingReso
     public CompletionStage<Void> deregisterVirtualCluster(EndpointGateway virtualClusterModel) {
         Objects.requireNonNull(virtualClusterModel, VIRTUAL_CLUSTER_CANNOT_BE_NULL_MESSAGE);
 
-        var vcr = registeredVirtualClusters.get(virtualClusterModel);
+        var gatewayKey = GatewayKey.of(virtualClusterModel);
+        var vcr = registeredVirtualClusters.get(gatewayKey);
         if (vcr == null) {
             // cluster not currently registered
             return CompletableFuture.completedFuture(null);
         }
+        // The caller may hold a different, but equivalent, instance. All bookkeeping is keyed on the registered instance.
+        var registeredGateway = vcr.gateway();
 
         var deregisterFuture = new CompletableFuture<Void>();
         var updated = vcr.deregistrationStage().compareAndSet(null, deregisterFuture);
@@ -296,10 +338,10 @@ public class EndpointRegistry implements EndpointReconciler, EndpointBindingReso
         }
 
         vcr.registrationStage()
-                .thenCompose(u -> deregisterBinding(virtualClusterModel, binding -> binding.endpointGateway().equals(virtualClusterModel))
+                .thenCompose(u -> deregisterBinding(registeredGateway, binding -> binding.endpointGateway().equals(registeredGateway))
                         .handle((unused1, t) -> {
-                            registeredVirtualClusters.remove(virtualClusterModel);
-                            removeVirtualNodeEntries(virtualClusterModel);
+                            registeredVirtualClusters.remove(gatewayKey);
+                            removeVirtualNodeEntries(registeredGateway);
                             if (t != null) {
                                 deregisterFuture.completeExceptionally(t);
                             }
@@ -323,7 +365,7 @@ public class EndpointRegistry implements EndpointReconciler, EndpointBindingReso
         Objects.requireNonNull(virtualClusterModel, VIRTUAL_CLUSTER_CANNOT_BE_NULL_MESSAGE);
         Objects.requireNonNull(upstreamNodes, "upstreamNodes cannot be null");
 
-        var vcr = registeredVirtualClusters.get(virtualClusterModel);
+        var vcr = registeredVirtualClusters.get(GatewayKey.of(virtualClusterModel));
         if (vcr == null) {
             // cluster not currently registered
             return CompletableFuture.failedStage(new IllegalStateException("virtual cluster %s not registered or is being deregistered".formatted(virtualClusterModel)));
@@ -351,7 +393,8 @@ public class EndpointRegistry implements EndpointReconciler, EndpointBindingReso
                 var cand = ReconciliationRecord.createReconcileRecord(upstreamNodes, new CompletableFuture<>());
                 if (vcr.reconciliationRecord().compareAndSet(rec, cand)) {
                     // reconcile - work out which bindings are to be registered and which are to be removed.
-                    doReconcile(virtualClusterModel, upstreamNodes, cand.reconciliationStage().toCompletableFuture(), vcr);
+                    // the caller may hold an equivalent instance, bindings are always made against the registered one
+                    doReconcile(vcr.gateway(), upstreamNodes, cand.reconciliationStage().toCompletableFuture(), vcr);
                     return cand.reconciliationStage();
                 }
                 else {
@@ -448,14 +491,14 @@ public class EndpointRegistry implements EndpointReconciler, EndpointBindingReso
 
     @Override
     public Optional<HostPort> upstreamAddress(EndpointGateway gateway, int upstreamNodeId) {
-        return Optional.ofNullable(registeredVirtualClusters.get(gateway))
+        return Optional.ofNullable(registeredVirtualClusters.get(GatewayKey.of(gateway)))
                 .map(vcr -> vcr.reconciliationRecord().get())
                 .map(rec -> rec.upstreamNodeMap().get(upstreamNodeId));
     }
 
     @VisibleForTesting
     boolean isRegistered(EndpointGateway virtualClusterModel) {
-        return registeredVirtualClusters.containsKey(virtualClusterModel);
+        return registeredVirtualClusters.containsKey(GatewayKey.of(virtualClusterModel));
     }
 
     @VisibleForTesting
@@ -681,7 +724,7 @@ public class EndpointRegistry implements EndpointReconciler, EndpointBindingReso
      * @return CompletionStage that completes once shut-down is complete.
      */
     public CompletionStage<Void> shutdown() {
-        return allOfStage(registeredVirtualClusters.keySet().stream().map(this::deregisterVirtualCluster));
+        return allOfStage(registeredVirtualClusters.values().stream().map(VirtualClusterRecord::gateway).map(this::deregisterVirtualCluster));
     }
 
     @Override
