@@ -115,7 +115,7 @@
             <groupId>org.apache.kafka</groupId>
             <artifactId>kafka-clients</artifactId>
             <!-- the migration tests depend on kafka-clients 4.2.0 to provide org.apache.kafka.common.record.MemoryRecords, tests fail if we upgrade to 4.3.0 as the class moved to org.apache.kafka.common.record.internal-->
-            <version>4.2.0</version>
+            <version>4.2.2</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

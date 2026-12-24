@@ -1,0 +1,4 @@
+title: "build(deps): bump org.apache.kafka:kafka-clients from 4.2.0 to 4.2.2 in /kroxylicious-proxy-core/kroxylicious-migrations"
+type: build
+merge_requests:
+  - 5604
