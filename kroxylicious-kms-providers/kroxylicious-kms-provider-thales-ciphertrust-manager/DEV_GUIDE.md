@@ -114,6 +114,35 @@ KROXYLICIOUS_KMS_FACADE_FACTORY_CLASS_NAME_FILTER='.*Cipher.*' mvn verify -pl kr
 
 **Note:** The `AUTH_MODE` defaults to `CLIENT_CERT`, so you can omit that variable if desired.
 
+### Least privilege testing (separate admin and production identities)
+
+By default, the test facade uses the credentials above for both key management (`TestKekManager` and test cleanup) and the Kroxylicious KMS configuration. To verify that Kroxylicious works with least-privilege permissions against a real CipherTrust Manager instance, supply separate administrative credentials via the `KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_*` environment variables:
+
+* `KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_AUTH_MODE`: `PASSWORD` or `CLIENT_CERT` (defaults to `KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE`)
+* `KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_USERNAME` / `KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_PASSWORD`: admin password credentials
+* `KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_CLIENT_ID` / `KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_CLIENT_CERT` / `KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_CLIENT_KEY`: admin client certificate credentials
+
+For example, using an admin user to create and clean up keys while Kroxylicious authenticates with a least-privilege client certificate:
+
+```shell
+export KROXYLICIOUS_KMS_FACADE_FACTORY_CLASS_NAME_FILTER=".*Cipher.*"
+export KROXYLICIOUS_KMS_THALES_CIPHERTRUST_API_ENDPOINT=https://ec2-xx-xx-xx-xx.eu-west-1.compute.amazonaws.com
+export KROXYLICIOUS_KMS_THALES_CIPHERTRUST_TLS_CA_CERT=/tmp/ctm-ca.pem
+
+# Admin identity for TestKekManager (create/rotate/delete keys)
+export KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_AUTH_MODE=PASSWORD
+export KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_USERNAME=admin
+export KROXYLICIOUS_KMS_THALES_CIPHERTRUST_ADMIN_PASSWORD=your-admin-password
+
+# Least-privilege identity for Kroxylicious (ReadKey, EncryptWithKey, DecryptWithKey, UseKey)
+export KROXYLICIOUS_KMS_THALES_CIPHERTRUST_AUTH_MODE=CLIENT_CERT
+export KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_ID=$(cat /tmp/kroxylicious-client-id.txt)
+export KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_CERT=/tmp/kroxylicious-client.crt
+export KROXYLICIOUS_KMS_THALES_CIPHERTRUST_CLIENT_KEY=/tmp/kroxylicious-client.key
+```
+
+You can validate a least-privilege policy on your CipherTrust Manager instance using `./kroxylicious-kms-providers/kroxylicious-kms-provider-thales-ciphertrust-manager/scripts/validate-least-privilege.sh`. In mock mode, `CipherTrustTestKmsFacade` enforces this separation automatically against `CipherTrustMockServer`.
+
 ## Tear down
 
 When you're finished with the CipherTrust Manager instance, clean up the resources to avoid ongoing charges:

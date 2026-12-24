@@ -26,11 +26,13 @@ import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.extension.ResponseDefinitionTransformerV2;
 import com.github.tomakehurst.wiremock.http.Request;
 import com.github.tomakehurst.wiremock.http.ResponseDefinition;
+import com.github.tomakehurst.wiremock.matching.StringValuePattern;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 
 import io.kroxylicious.kms.provider.thales.ciphertrust.model.AuthRequest;
@@ -60,6 +62,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -79,6 +82,7 @@ public class CipherTrustMockServer implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger(CipherTrustMockServer.class);
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final String MOCK_JWT_TOKEN = "mock-jwt-token";
+    private static final String MOCK_ADMIN_JWT_TOKEN = "mock-admin-jwt-token";
     private static final String MOCK_REFRESH_TOKEN = "mock-refresh-token";
     private static final int TOKEN_DURATION = 300; // 5 minutes
     private static final int GCM_TAG_LENGTH_BITS = 128;
@@ -112,6 +116,22 @@ public class CipherTrustMockServer implements AutoCloseable {
     @SuppressWarnings("java:S2068") // Suppressed warning as this is a test password
     public static final String TEST_PASSWORD = "testpass";
 
+    /**
+     * Test admin username for mock authentication.
+     */
+    public static final String TEST_ADMIN_USERNAME = "testadmin";
+
+    /**
+     * Test admin client ID for client certificate authentication.
+     */
+    public static final String TEST_ADMIN_CLIENT_ID = "test-admin-client-1";
+
+    /**
+     * Test admin password for mock authentication.
+     */
+    @SuppressWarnings("java:S2068") // Suppressed warning as this is a test password
+    public static final String TEST_ADMIN_PASSWORD = "adminpass";
+
     @SuppressWarnings("java:S2068") // Suppressed warning as this is a test password
     private static final String STORE_PASSWORD = "changeit";
     @SuppressWarnings("java:S2068") // Suppressed warning as this is a test password
@@ -119,6 +139,7 @@ public class CipherTrustMockServer implements AutoCloseable {
     private final WireMockServer server;
     private final boolean useTls;
     private final boolean requireClientAuth;
+    private final boolean enforceLeastPrivilege;
 
     @Nullable
     private X509Certificate serverCertificate;
@@ -146,11 +167,25 @@ public class CipherTrustMockServer implements AutoCloseable {
      * @throws IllegalArgumentException if requireClientAuth is true but useTls is false
      */
     public CipherTrustMockServer(boolean useTls, boolean requireClientAuth) {
+        this(useTls, requireClientAuth, false);
+    }
+
+    /**
+     * Create a CipherTrust mock server with optional TLS, mutual TLS, and least-privilege enforcement.
+     *
+     * @param useTls if true, configure HTTPS with self-signed certificate; if false, use HTTP
+     * @param requireClientAuth if true, require client certificates during TLS handshake (mutual TLS)
+     * @param enforceLeastPrivilege if true, restrict administrative endpoints (key creation, rotation, deletion,
+     *        and listing) to the admin identity and return 403 Forbidden for the least-privilege identity
+     * @throws IllegalArgumentException if requireClientAuth is true but useTls is false
+     */
+    public CipherTrustMockServer(boolean useTls, boolean requireClientAuth, boolean enforceLeastPrivilege) {
         if (requireClientAuth && !useTls) {
             throw new IllegalArgumentException("Client certificate authentication requires TLS (useTls must be true)");
         }
         this.useTls = useTls;
         this.requireClientAuth = requireClientAuth;
+        this.enforceLeastPrivilege = enforceLeastPrivilege;
         SecureRandom secureRandom;
         try {
             secureRandom = SecureRandom.getInstanceStrong();
@@ -360,7 +395,7 @@ public class CipherTrustMockServer implements AutoCloseable {
     }
 
     /**
-     * Create connection configuration for connecting to this mock server.
+     * Create connection configuration for the least-privilege production identity.
      *
      * @return connection configuration
      */
@@ -368,6 +403,20 @@ public class CipherTrustMockServer implements AutoCloseable {
         final String username = requireClientAuth ? null : TEST_USERNAME;
         final String password = requireClientAuth ? null : TEST_PASSWORD;
         final String clientId = requireClientAuth ? TEST_CLIENT_ID : null;
+        final Tls tls = createClientTlsConfig();
+
+        return new ConnectionConfig(username, password, clientId, tls);
+    }
+
+    /**
+     * Create connection configuration for the administrative identity used by the test facade.
+     *
+     * @return admin connection configuration
+     */
+    ConnectionConfig createAdminConnectionConfig() {
+        final String username = requireClientAuth ? null : TEST_ADMIN_USERNAME;
+        final String password = requireClientAuth ? null : TEST_ADMIN_PASSWORD;
+        final String clientId = requireClientAuth ? TEST_ADMIN_CLIENT_ID : null;
         final Tls tls = createClientTlsConfig();
 
         return new ConnectionConfig(username, password, clientId, tls);
@@ -397,7 +446,7 @@ public class CipherTrustMockServer implements AutoCloseable {
 
     private void setupRandomEndpoint() {
         server.stubFor(get(urlPathMatching("/api/v1/vault/random.*"))
-                .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                .withHeader(AUTHORIZATION_HEADER, allowedProductionBearer())
                 .willReturn(aResponse()
                         .withStatus(200)
                         .withTransformers(TRANSFORMER_RANDOM_BYTES))); // Transformer will set body and headers
@@ -407,9 +456,21 @@ public class CipherTrustMockServer implements AutoCloseable {
         return "Bearer " + MOCK_JWT_TOKEN;
     }
 
+    private String getAdminBearerToken() {
+        return "Bearer " + MOCK_ADMIN_JWT_TOKEN;
+    }
+
+    private StringValuePattern allowedProductionBearer() {
+        return matching("Bearer (" + MOCK_JWT_TOKEN + "|" + MOCK_ADMIN_JWT_TOKEN + ")");
+    }
+
+    private StringValuePattern allowedAdminBearer() {
+        return enforceLeastPrivilege ? equalTo(getAdminBearerToken()) : allowedProductionBearer();
+    }
+
     private void setupEncryptEndpoint() {
         server.stubFor(post(urlPathEqualTo("/api/v1/crypto/encrypt"))
-                .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                .withHeader(AUTHORIZATION_HEADER, allowedProductionBearer())
                 .withHeader(CONTENT_TYPE_HEADER, equalTo(JSON_CONTENT_TYPE))
                 .withRequestBody(matchingJsonPath("$.id"))
                 .withRequestBody(matchingJsonPath("$.plaintext"))
@@ -420,7 +481,7 @@ public class CipherTrustMockServer implements AutoCloseable {
 
     private void setupDecryptEndpoint() {
         server.stubFor(post(urlPathEqualTo("/api/v1/crypto/decrypt"))
-                .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                .withHeader(AUTHORIZATION_HEADER, allowedProductionBearer())
                 .withHeader(CONTENT_TYPE_HEADER, equalTo(JSON_CONTENT_TYPE))
                 .willReturn(aResponse()
                         .withStatus(200)
@@ -432,7 +493,7 @@ public class CipherTrustMockServer implements AutoCloseable {
         server.stubFor(post(urlPathTemplate("/api/v1/vault/keys2/{keyName}/versions/"))
                 .withQueryParam("type", equalTo("name"))
                 .atPriority(1)
-                .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                .withHeader(AUTHORIZATION_HEADER, allowedAdminBearer())
                 .willReturn(aResponse()
                         .withStatus(200)
                         .withTransformers(TRANSFORMER_ROTATE_KEY))); // Transformer will set body and headers
@@ -440,7 +501,7 @@ public class CipherTrustMockServer implements AutoCloseable {
         // Create key - high priority, exact path
         server.stubFor(post(urlPathEqualTo("/api/v1/vault/keys2/"))
                 .atPriority(1)
-                .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                .withHeader(AUTHORIZATION_HEADER, allowedAdminBearer())
                 .willReturn(aResponse()
                         .withStatus(200)
                         .withTransformers(TRANSFORMER_CREATE_KEY))); // Transformer will set body and headers
@@ -449,16 +510,16 @@ public class CipherTrustMockServer implements AutoCloseable {
         server.stubFor(delete(urlPathTemplate("/api/v1/vault/keys2/{keyId}"))
                 .withQueryParam("type", equalTo("id"))
                 .atPriority(1)
-                .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                .withHeader(AUTHORIZATION_HEADER, allowedAdminBearer())
                 .willReturn(aResponse()
                         .withStatus(204)
                         .withTransformers(TRANSFORMER_DELETE_KEY))); // Transformer will set body and headers
 
-        // Get key by name with type=name parameter - higher priority than general query
+        // Get key by name with type=name parameter - allowed for least-privilege ReadKey (alias resolution)
         server.stubFor(get(urlPathTemplate("/api/v1/vault/keys2/{keyName}"))
                 .withQueryParam("type", equalTo("name"))
                 .atPriority(2)
-                .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                .withHeader(AUTHORIZATION_HEADER, allowedProductionBearer())
                 .willReturn(aResponse()
                         .withStatus(200)
                         .withTransformers(TRANSFORMER_GET_KEY_BY_NAME))); // Transformer will set body and headers
@@ -466,10 +527,34 @@ public class CipherTrustMockServer implements AutoCloseable {
         // Query keys (by name or labels) - lower priority, broader pattern
         server.stubFor(get(urlPathMatching("/api/v1/vault/keys2.*"))
                 .atPriority(5)
-                .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                .withHeader(AUTHORIZATION_HEADER, allowedAdminBearer())
                 .willReturn(aResponse()
                         .withStatus(200)
                         .withTransformers(TRANSFORMER_QUERY_KEY))); // Transformer will set body and headers
+
+        if (enforceLeastPrivilege) {
+            ResponseDefinitionBuilder forbidden = aResponse()
+                    .withStatus(403)
+                    .withHeader(CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE)
+                    .withBody("{\"error\":\"Insufficient permissions\"}");
+            server.stubFor(post(urlPathTemplate("/api/v1/vault/keys2/{keyName}/versions/"))
+                    .withQueryParam("type", equalTo("name"))
+                    .atPriority(2)
+                    .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                    .willReturn(forbidden));
+            server.stubFor(post(urlPathEqualTo("/api/v1/vault/keys2/"))
+                    .atPriority(2)
+                    .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                    .willReturn(forbidden));
+            server.stubFor(delete(urlPathMatching("/api/v1/vault/keys2/.*"))
+                    .atPriority(2)
+                    .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                    .willReturn(forbidden));
+            server.stubFor(get(urlPathEqualTo("/api/v1/vault/keys2"))
+                    .atPriority(6)
+                    .withHeader(AUTHORIZATION_HEADER, equalTo(getBearerToken()))
+                    .willReturn(forbidden));
+        }
     }
 
     // Transformer implementations
@@ -544,7 +629,14 @@ public class CipherTrustMockServer implements AutoCloseable {
 
             // Validate credentials for password grant type
             if ("password".equals(grantType)) {
-                if (!TEST_USERNAME.equals(username) || !TEST_PASSWORD.equals(password)) {
+                String token;
+                if (TEST_USERNAME.equals(username) && TEST_PASSWORD.equals(password)) {
+                    token = MOCK_JWT_TOKEN;
+                }
+                else if (TEST_ADMIN_USERNAME.equals(username) && TEST_ADMIN_PASSWORD.equals(password)) {
+                    token = MOCK_ADMIN_JWT_TOKEN;
+                }
+                else {
                     LOGGER.atDebug()
                             .addKeyValue("username", username)
                             .log("Authentication failed: invalid credentials");
@@ -553,12 +645,19 @@ public class CipherTrustMockServer implements AutoCloseable {
                     return jsonResponse(errorResponse, 401);
                 }
                 // Password authentication returns refresh token
-                AuthResponse response = new AuthResponse(MOCK_JWT_TOKEN, TOKEN_DURATION, MOCK_REFRESH_TOKEN);
+                AuthResponse response = new AuthResponse(token, TOKEN_DURATION, MOCK_REFRESH_TOKEN);
                 return jsonResponse(response, 200);
             }
             else if ("client_credential".equals(grantType)) {
                 // Client certificate authentication (note: singular "client_credential")
-                if (!TEST_CLIENT_ID.equals(clientId)) {
+                String token;
+                if (TEST_CLIENT_ID.equals(clientId)) {
+                    token = MOCK_JWT_TOKEN;
+                }
+                else if (TEST_ADMIN_CLIENT_ID.equals(clientId)) {
+                    token = MOCK_ADMIN_JWT_TOKEN;
+                }
+                else {
                     LOGGER.atDebug()
                             .addKeyValue("clientId", clientId)
                             .log("Authentication failed: unknown client ID");
@@ -567,7 +666,7 @@ public class CipherTrustMockServer implements AutoCloseable {
                     return jsonResponse(errorResponse, 401);
                 }
                 // Client certificate authentication does NOT return refresh token (real CTM behavior)
-                AuthResponse response = new AuthResponse(MOCK_JWT_TOKEN, TOKEN_DURATION, null);
+                AuthResponse response = new AuthResponse(token, TOKEN_DURATION, null);
                 return jsonResponse(response, 200);
             }
             else {
