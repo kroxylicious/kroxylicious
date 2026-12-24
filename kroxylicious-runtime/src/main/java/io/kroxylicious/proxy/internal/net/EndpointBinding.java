@@ -38,14 +38,10 @@ public interface EndpointBinding {
      * Metadata response), the registry replaces this binding with a {@link BrokerEndpointBinding}
      * that points at the actual broker address.
      *
-     * <p><strong>Note for callers:</strong> this flag can be {@code true} for virtual clusters
-     * using either direct or dynamic routing, because {@link MetadataDiscoveryBrokerEndpointBinding}
-     * is created for any virtual cluster whose gateway declares per-node ports. Callers that
-     * install {@link io.kroxylicious.proxy.internal.filter.impl.EagerMetadataLearner} in
-     * response to this flag <em>must</em> additionally verify that the virtual cluster uses
-     * {@link io.kroxylicious.proxy.internal.routing.DirectRouting}, because
-     * {@code EagerMetadataLearner} relies on {@link #upstreamTarget()} which throws for
-     * dynamic routing.
+     * <p>This flag can be {@code true} for virtual clusters using either direct or dynamic routing.
+     * {@link io.kroxylicious.proxy.internal.filter.impl.EagerMetadataLearner} is installed in response to it
+     * in both cases. Only {@link io.kroxylicious.proxy.internal.routing.DirectRouting} actually connects to
+     * {@link #upstreamTarget()}; for dynamic routing that method throws and must not be called.
      *
      * @return {@code true} if the upstream target is restricted to metadata discovery.
      * @see MetadataDiscoveryBrokerEndpointBinding

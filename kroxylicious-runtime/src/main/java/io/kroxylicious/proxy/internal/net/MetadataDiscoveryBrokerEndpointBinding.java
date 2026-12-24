@@ -22,17 +22,14 @@ import io.kroxylicious.proxy.service.HostPort;
  * trigger topology discovery. Once reconciliation completes, this binding is superseded by
  * a {@link BrokerEndpointBinding} pointing at the real broker address.
  *
- * <p><strong>Direct routing only.</strong> {@link #upstreamTarget()} is only meaningful for
- * virtual clusters using {@link io.kroxylicious.proxy.internal.routing.DirectRouting}.
- * Dynamic routing virtual clusters resolve upstream addresses through the router's
- * {@link io.kroxylicious.proxy.internal.routing.RoutingHandler} on a per-request basis
- * and have no use for this binding's upstream target. Calling {@link #upstreamTarget()} on
- * a dynamic routing virtual cluster throws {@link IllegalStateException}.
+ * <p>With {@link io.kroxylicious.proxy.internal.routing.DirectRouting}, {@link #upstreamTarget()} is the
+ * cluster's bootstrap server. With dynamic routing there is no single upstream target, so
+ * {@link #upstreamTarget()} throws {@link IllegalStateException}; the connection is instead routed per
+ * request by the router. In both cases the binding signals that the node's upstream address is not yet
+ * known, so {@code EagerMetadataLearner} is installed to learn the topology.
  *
- * <p>Note: instances of this class can be produced for any virtual cluster type whose gateway
- * declares per-node ports (see {@link io.kroxylicious.proxy.internal.net.EndpointRegistry}).
- * Callers must therefore check the routing type before acting on
- * {@link #restrictUpstreamToMetadataDiscovery()}.
+ * <p>Instances of this class can be produced for any virtual cluster whose gateway addresses brokers
+ * individually, by port or by SNI host (see {@link io.kroxylicious.proxy.internal.net.EndpointRegistry}).
  *
  * @param endpointGateway the endpoint gateway
  * @param nodeId kafka nodeId of the target broker

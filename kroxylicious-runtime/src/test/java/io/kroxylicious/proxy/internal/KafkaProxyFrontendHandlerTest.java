@@ -62,6 +62,8 @@ import io.kroxylicious.proxy.internal.net.EndpointBinding;
 import io.kroxylicious.proxy.internal.net.EndpointReconciler;
 import io.kroxylicious.proxy.internal.net.ProxyProtocolContext;
 import io.kroxylicious.proxy.internal.routing.DirectRouting;
+import io.kroxylicious.proxy.internal.routing.DynamicRouting;
+import io.kroxylicious.proxy.internal.routing.RoutingModel;
 import io.kroxylicious.proxy.internal.routing.UpstreamClusterModel;
 import io.kroxylicious.proxy.internal.subject.DefaultSubjectBuilder;
 import io.kroxylicious.proxy.model.VirtualClusterModel;
@@ -568,6 +570,46 @@ class KafkaProxyFrontendHandlerTest {
                 ctx.fireExceptionCaught(cause);
             }
         };
+    }
+
+    static List<Arguments> eagerMetadataLearnerInstallation() {
+        return List.of(
+                Arguments.of("direct routing, binding restricted to metadata discovery", false, true, true),
+                Arguments.of("dynamic routing, binding restricted to metadata discovery", true, true, true),
+                Arguments.of("direct routing, binding not restricted", false, false, false),
+                Arguments.of("dynamic routing, binding not restricted", true, false, false));
+    }
+
+    /**
+     * A binding restricted to metadata discovery means the node's upstream address is not yet known, whichever
+     * routing the virtual cluster uses, so the learner must be installed to learn the topology.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("eagerMetadataLearnerInstallation")
+    void shouldInstallEagerMetadataLearnerOnlyWhenBindingIsRestrictedToMetadataDiscovery(String description,
+                                                                                         boolean dynamicRouting,
+                                                                                         boolean restrictedToMetadataDiscovery,
+                                                                                         boolean expectLearnerInstalled) {
+        // Given
+        var virtualCluster = mockVirtualClusterModel("test-cluster");
+        RoutingModel routing = dynamicRouting ? mock(DynamicRouting.class) : virtualCluster.routing();
+        when(virtualCluster.routing()).thenReturn(routing);
+        var gateway = mock(VirtualClusterGatewayModel.class);
+        when(gateway.virtualCluster()).thenReturn(virtualCluster);
+        EndpointBinding endpointBinding = mock(EndpointBinding.class);
+        when(endpointBinding.endpointGateway()).thenReturn(gateway);
+        when(endpointBinding.nodeId()).thenReturn(null);
+        when(endpointBinding.restrictUpstreamToMetadataDiscovery()).thenReturn(restrictedToMetadataDiscovery);
+        var clientConnectionStateMachine = clientConnectionStateMachine(endpointBinding);
+        var handler = handler(new DelegatingDecodePredicate(), clientConnectionStateMachine);
+
+        // When
+        initialiseInboundChannel(clientConnectionStateMachine, handler);
+
+        // Then
+        assertThat(inboundChannel.pipeline().names().stream().anyMatch(name -> name.contains("EagerMetadataLearner")))
+                .as(description)
+                .isEqualTo(expectLearnerInstalled);
     }
 
     // transitions from each state
