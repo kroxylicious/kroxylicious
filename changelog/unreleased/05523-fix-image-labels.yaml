@@ -1,0 +1,8 @@
+title: "fix(images): stop proxy, operator and webhook images reporting base image name and version"
+type: fixed
+issues:
+  - 5523
+authors:
+  - name: Mayank Yadav
+    nick: MayankYadav-1
+    url: https://github.com/MayankYadav-1
