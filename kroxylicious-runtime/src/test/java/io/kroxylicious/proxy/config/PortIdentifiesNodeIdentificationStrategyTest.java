@@ -8,12 +8,14 @@ package io.kroxylicious.proxy.config;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.kroxylicious.proxy.internal.net.AddressingSpec;
 import io.kroxylicious.proxy.internal.net.AdvertisingSpec;
@@ -24,7 +26,9 @@ import io.kroxylicious.proxy.service.HostPort;
 import io.kroxylicious.proxy.service.NodeIdentificationStrategy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -92,6 +96,124 @@ class PortIdentifiesNodeIdentificationStrategyTest {
                 null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("nodeAddressPattern contains an unexpected replacement token '$(virtualClusterName)'");
+    }
+
+    private static final Set<Integer> DEFAULT_NODE_IDS = Set.of(0, 1, 2);
+
+    @ParameterizedTest
+    @ValueSource(strings = { "10.0.0.1:9092", "[::1]:9092", "localhost:9092", "1cluster.kafka.example.com:9092", "Broker.Kafka.EXAMPLE.com:9092",
+            "xn--bcher-kva.example:9092" })
+    void shouldFindNoProblemWithValidBootstrapHost(String bootstrap) {
+        // Given
+        var bootstrapAddress = HostPort.parse(bootstrap);
+
+        // When
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(bootstrapAddress, null, DEFAULT_NODE_IDS);
+
+        // Then
+        assertThat(invalidHosts).isEmpty();
+    }
+
+    @Test
+    void shouldReportInvalidBootstrapHostOnceWhenBrokersDefaultToIt() {
+        // Given
+        var bootstrapAddress = HostPort.parse("kafka_proxy:9092");
+
+        // When
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(bootstrapAddress, null, DEFAULT_NODE_IDS);
+
+        // Then
+        assertThat(invalidHosts).singleElement(STRING)
+                .contains("bootstrapAddress")
+                .doesNotContain("advertisedBrokerAddressPattern");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "boot..kafka:9092", "boot-.kafka:9092", "boot_strap.kafka:9092", "boot.kafka.:9092", "10.0.0.256:9092", "10.0.0:9092",
+            "[::g]:9092" })
+    void shouldReportInvalidBootstrapHost(String bootstrap) {
+        // Given
+        var bootstrapAddress = HostPort.parse(bootstrap);
+
+        // When
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(bootstrapAddress, "broker-$(nodeId).kafka.example.com", DEFAULT_NODE_IDS);
+
+        // Then
+        assertThat(invalidHosts).singleElement(STRING)
+                .contains("bootstrapAddress")
+                .contains("invalid hostname '" + bootstrapAddress.host() + "'");
+    }
+
+    static Stream<Arguments> invalidBrokerHostPatterns() {
+        return Stream.of(
+                Arguments.argumentSet("hyphen at end of label", "broker-$(nodeId)-.kafka.example.com", "broker-0-.kafka.example.com"),
+                Arguments.argumentSet("empty label", "broker-$(nodeId)..kafka.example.com", "broker-0..kafka.example.com"),
+                Arguments.argumentSet("underscore", "broker_$(nodeId).kafka.example.com", "broker_0.kafka.example.com"),
+                Arguments.argumentSet("trailing dot", "broker-$(nodeId).kafka.example.com.", "broker-0.kafka.example.com."),
+                Arguments.argumentSet("label over 63 characters", "b".repeat(64) + "$(nodeId).kafka", "b".repeat(64) + "0.kafka"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidBrokerHostPatterns")
+    void shouldReportFirstInvalidBrokerHost(String pattern, String expectedInvalidHost) {
+        // When
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(BOOSTRAP_HOSTPORT, pattern, DEFAULT_NODE_IDS);
+
+        // Then
+        assertThat(invalidHosts).singleElement(STRING)
+                .contains("advertisedBrokerAddressPattern")
+                .contains("invalid hostname '" + expectedInvalidHost + "'");
+    }
+
+    @Test
+    void shouldExplainTrailingDotProblem() {
+        // When
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(BOOSTRAP_HOSTPORT, "broker-$(nodeId).kafka.example.com.", DEFAULT_NODE_IDS);
+
+        // Then
+        assertThat(invalidHosts).singleElement(STRING).contains("hostname must not end with a dot");
+    }
+
+    @Test
+    void shouldReportIpv4BrokerPatternWhenANodeIdProducesAnInvalidAddress() {
+        // When
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(BOOSTRAP_HOSTPORT, "10.0.0.$(nodeId)", Set.of(255, 256));
+
+        // Then
+        assertThat(invalidHosts).singleElement(STRING).contains("invalid hostname '10.0.0.256'");
+    }
+
+    // with this 62 character prefix, single digit node ids give 63 character labels and two digit node ids give 64
+    private static final String PREFIX_FILLING_LABEL_WITH_ONE_DIGIT = "b".repeat(62);
+
+    @Test
+    void shouldFindNoProblemWithBrokerHostnamesThatFitForTheNodeIds() {
+        // When
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(BOOSTRAP_HOSTPORT, PREFIX_FILLING_LABEL_WITH_ONE_DIGIT + "$(nodeId).kafka",
+                Set.of(0, 9));
+
+        // Then
+        assertThat(invalidHosts).isEmpty();
+    }
+
+    @Test
+    void shouldReportBrokerHostnameMadeTooLongByANodeId() {
+        // When
+        var invalidHosts = PortIdentifiesNodeIdentificationStrategy.findInvalidHosts(BOOSTRAP_HOSTPORT, PREFIX_FILLING_LABEL_WITH_ONE_DIGIT + "$(nodeId).kafka",
+                Set.of(9, 10));
+
+        // Then
+        assertThat(invalidHosts).singleElement(STRING).contains("invalid hostname '" + PREFIX_FILLING_LABEL_WITH_ONE_DIGIT + "10.kafka'");
+    }
+
+    @Test
+    void shouldAcceptInvalidHostsForNowSoExistingConfigurationsKeepWorking() {
+        // Given
+        var config = new PortIdentifiesNodeIdentificationStrategy(HostPort.parse("kafka_proxy:9092"), "broker_$(nodeId).kafka.", null, null);
+
+        // When / Then
+        assertThatCode(() -> config.buildStrategy("cluster"))
+                .doesNotThrowAnyException();
     }
 
     @Test

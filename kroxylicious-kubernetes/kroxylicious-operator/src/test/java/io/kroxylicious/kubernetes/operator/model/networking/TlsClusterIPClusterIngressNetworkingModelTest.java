@@ -42,6 +42,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
@@ -127,6 +128,24 @@ class TlsClusterIPClusterIngressNetworkingModelTest {
             assertThat(sni.getAdvertisedBrokerAddressPattern())
                     .isEqualTo("my-cluster-my-ingress-$(nodeId)." + NAMESPACE + ".svc.cluster.local:" + TestPortConstants.FIRST_IDENTIFYING_PORT);
         });
+    }
+
+    // the VirtualKafkaCluster CRD limits the cluster name plus ingress name to 51 characters
+    @Test
+    void acceptsLongestValidClusterAndIngressNames() {
+        // given
+        String longClusterName = "c".repeat(30);
+        String longIngressName = "i".repeat(21);
+        KafkaProxyIngress ingress = new KafkaProxyIngressBuilder(INGRESS).editMetadata().withName(longIngressName).endMetadata().build();
+        VirtualKafkaCluster cluster = new VirtualKafkaClusterBuilder(VIRTUAL_KAFKA_CLUSTER)
+                .editMetadata().withName(longClusterName).endMetadata()
+                .editSpec().editFirstIngress().editIngressRef().withName(longIngressName).endIngressRef().endIngress().endSpec()
+                .build();
+        var model = new TlsClusterIPClusterIngressNetworkingModel(PROXY, cluster, ingress, List.of(NODE_ID_RANGE), TLS, TEST_SNI_PORT);
+        var sni = KafkaProxyReconciler.buildVirtualClusterGateway(model).fragment().sniHostIdentifiesNode();
+
+        // when / then
+        assertThatCode(() -> sni.buildStrategy(longClusterName)).doesNotThrowAnyException();
     }
 
     @Test

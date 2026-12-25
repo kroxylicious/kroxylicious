@@ -6,7 +6,6 @@
 
 package io.kroxylicious.proxy.config;
 
-import java.net.URI;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -26,9 +25,12 @@ import io.kroxylicious.proxy.service.NodeIdentificationStrategy;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
+import static io.kroxylicious.proxy.config.BrokerAddressPatternUtils.BOOTSTRAP_ADDRESS_SETTING;
 import static io.kroxylicious.proxy.config.BrokerAddressPatternUtils.LITERAL_NODE_ID;
 import static io.kroxylicious.proxy.config.BrokerAddressPatternUtils.LITERAL_UNRESOLVED_ROUTE_HOST;
 import static io.kroxylicious.proxy.config.BrokerAddressPatternUtils.LITERAL_VIRTUAL_CLUSTER_NAME;
+import static io.kroxylicious.proxy.config.BrokerAddressPatternUtils.validateBrokerAddressPattern;
+import static io.kroxylicious.proxy.config.BrokerAddressPatternUtils.validateHost;
 import static io.kroxylicious.proxy.config.BrokerAddressPatternUtils.validatePortSpecifier;
 import static io.kroxylicious.proxy.config.BrokerAddressPatternUtils.validateStringContainsOnlyExpectedTokens;
 import static io.kroxylicious.proxy.config.BrokerAddressPatternUtils.validateStringContainsRequiredTokens;
@@ -236,31 +238,15 @@ public class SniHostIdentifiesNodeIdentificationStrategy
             if (bootstrapAddress.host().contains(LITERAL_UNRESOLVED_ROUTE_HOST)) {
                 throw new UnresolvedHostException("Parsed bootstrap address host '" + parsedBootstrapAddressPattern + "' contains placeholder host token.");
             }
+            if (parsedBrokerAddressPattern.contains(LITERAL_UNRESOLVED_ROUTE_HOST)) {
+                throw new UnresolvedHostException("Parsed broker address pattern '" + parsedBrokerAddressPattern + "' contains placeholder host token.");
+            }
 
-            try {
-                URI.create(bootstrapAddress.toString());
-            }
-            catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("Bootstrap address is not a valid URI: " + bootstrapAddress, e);
-            }
+            validateHost(BOOTSTRAP_ADDRESS_SETTING, SniHostIdentifiesNodeIdentificationStrategy.this.bootstrapAddress, clusterName, bootstrapAddress.host());
             this.brokerAddressPattern = BrokerAddressPatternUtils.replaceVirtualClusterName(parsedBrokerAddressPattern, clusterName);
+            validateBrokerAddressPattern(advertisedBrokerAddressPattern, clusterName, brokerAddressPattern);
             this.brokerAddressNodeIdCapturingRegex = buildNodeIdCaptureRegex(clusterName);
             this.advertisedPort = getAdvertisedPort();
-            HostPort advertisedBrokerAddress = getAdvertisedBrokerAddress(1);
-            try {
-                URI.create(advertisedBrokerAddress.toString());
-            }
-            catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("Advertised broker address pattern did not produce a valid URI for test node 1: " + advertisedBrokerAddress, e);
-            }
-            validateAddresses();
-        }
-
-        private void validateAddresses() {
-            HostPort clusterBootstrapAddress = getClusterBootstrapAddress();
-            URI.create(clusterBootstrapAddress.toString());
-            HostPort advertisedBrokerAddress = getAdvertisedBrokerAddress(1);
-            URI.create(advertisedBrokerAddress.toString());
         }
 
         private Pattern buildNodeIdCaptureRegex(String clusterName) {
