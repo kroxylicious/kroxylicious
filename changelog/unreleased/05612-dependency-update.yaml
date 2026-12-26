@@ -1,0 +1,4 @@
+title: "build(deps): bump at.yawk.lz4:lz4-java from 1.15.0 to 1.16.0"
+type: build
+merge_requests:
+  - 5612
