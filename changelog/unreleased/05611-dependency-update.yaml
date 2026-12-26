@@ -1,0 +1,4 @@
+title: "build(deps): bump com.github.luben:zstd-jni from 1.6.0-1 to 1.6.0-2"
+type: build
+merge_requests:
+  - 5611
