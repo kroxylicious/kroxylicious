@@ -1,0 +1,4 @@
+title: "build(deps): bump io.micrometer:micrometer-bom from 1.18.0 to 1.18.1"
+type: build
+merge_requests:
+  - 5610
