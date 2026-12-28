@@ -1,0 +1,4 @@
+title: "build(deps): bump org.awaitility:awaitility from 4.4.0 to 4.4.1"
+type: build
+merge_requests:
+  - 5609
