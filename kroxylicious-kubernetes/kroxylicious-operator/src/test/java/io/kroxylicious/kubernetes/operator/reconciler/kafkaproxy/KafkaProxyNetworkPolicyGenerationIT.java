@@ -19,11 +19,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import io.fabric8.kubernetes.api.model.SecretBuilder;
 import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyIngressRuleBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeerBuilder;
 import io.fabric8.kubernetes.client.readiness.Readiness;
+import io.fabric8.openshift.api.model.Route;
 
 import io.kroxylicious.kubernetes.api.common.Condition;
 import io.kroxylicious.kubernetes.api.common.ConditionBuilder;
@@ -51,8 +53,11 @@ import io.kroxylicious.kubernetes.api.v1alpha1.virtualkafkaclusterspec.Ingresses
 import io.kroxylicious.kubernetes.api.v1alpha1.virtualkafkaclusterspec.IngressesBuilder;
 import io.kroxylicious.kubernetes.operator.Annotations;
 import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
+import io.kroxylicious.kubernetes.operator.OpenShiftUtils;
 import io.kroxylicious.kubernetes.operator.SecureConfigInterpolator;
+import io.kroxylicious.kubernetes.operator.TestKeyMaterial;
 import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyConstants;
+import io.kroxylicious.kubernetes.operator.networkpolicy.OpenShiftRouteIngressPolicyTarget;
 import io.kroxylicious.testing.operator.ClusterUser;
 import io.kroxylicious.testing.operator.LocalKroxyliciousOperatorExtension;
 
@@ -60,6 +65,7 @@ import static io.kroxylicious.kubernetes.operator.ResourcesUtil.generation;
 import static io.kroxylicious.kubernetes.operator.ResourcesUtil.name;
 import static io.kroxylicious.testing.operator.OperatorTestUtils.uniqueSuffix;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.awaitility.Awaitility.await;
 
 /**
@@ -253,6 +259,110 @@ class KafkaProxyNetworkPolicyGenerationIT {
         // And the proxy-level policies survive
         AWAIT.alias("proxy policy survives").untilAsserted(() -> assertPolicy(created.proxy(),
                 "kafkaproxy-egress." + name(created.proxy()), "default-allow-all", p -> assertThat(p.getSpec().getPolicyTypes()).containsExactly("Egress")));
+    }
+
+    @Test
+    void shouldGenerateDeclaredOpenShiftRoutePolicyAndAnnotateRoutes() {
+        // Given - OpenShift is required for the Route API
+        assumeThat(OpenShiftUtils.supportsRoute())
+                .withFailMessage("kubernetes server is missing support for resource kind Route")
+                .isTrue();
+
+        String suffix = uniqueSuffix();
+        String proxyName = "proxy-" + suffix;
+        String ingressName = "route-" + suffix;
+        String serviceName = "service-" + suffix;
+        String clusterName = "cluster-" + suffix;
+        String secretName = "cert-" + suffix;
+        String bootstrap = "bootstrap-" + suffix + ".kafka.svc.cluster.local:9092";
+
+        KafkaProxy proxy = clusterUser.create(new KafkaProxyBuilder()
+                .withNewMetadata().withName(proxyName).endMetadata()
+                .withNewSpec().endSpec()
+                .build());
+        KafkaService service = clusterUser.create(new KafkaServiceBuilder()
+                .withNewMetadata().withName(serviceName).endMetadata()
+                .withNewSpec().withBootstrapServers(bootstrap).endSpec()
+                .build());
+        updateStatus(service, bootstrap);
+        KafkaProxyIngress ingress = clusterUser.create(new KafkaProxyIngressBuilder()
+                .withNewMetadata().withName(ingressName).endMetadata()
+                .withNewSpec()
+                .withNewProxyRef().withName(proxyName).endProxyRef()
+                .withNewOpenShiftRoute().endOpenShiftRoute()
+                .endSpec()
+                .build());
+        updateStatus(ingress);
+        clusterUser.create(new SecretBuilder()
+                .withNewMetadata().withName(secretName).endMetadata()
+                .withType("kubernetes.io/tls")
+                .addToStringData("tls.crt", TestKeyMaterial.TEST_CERT_PEM)
+                .addToStringData("tls.key", TestKeyMaterial.TEST_KEY_PEM)
+                .build());
+        VirtualKafkaCluster cluster = clusterUser.create(new VirtualKafkaClusterBuilder()
+                .withNewMetadata().withName(clusterName).endMetadata()
+                .withNewSpec()
+                .withNewProxyRef().withName(proxyName).endProxyRef()
+                .withNewTargetKafkaServiceRef().withName(serviceName).endTargetKafkaServiceRef()
+                .withIngresses(new IngressesBuilder()
+                        .withIngressRef(new IngressRefBuilder().withName(ingressName).build())
+                        .withNewTls().withNewCertificateRef().withName(secretName).endCertificateRef().endTls()
+                        .build())
+                .endSpec()
+                .build());
+        updateStatus(cluster);
+
+        AWAIT.alias("deployment ready").untilAsserted(() -> {
+            Deployment deployment = clusterUser.get(Deployment.class, ProxyDeploymentDependentResource.deploymentName(proxy));
+            assertThat(deployment).isNotNull();
+            assertThat(Readiness.isDeploymentReady(deployment)).isTrue();
+        });
+
+        // When
+        clusterUser.create(new KafkaProxyNetworkPolicyBuilder()
+                .withNewMetadata().withName("policy-" + suffix).endMetadata()
+                .withNewSpec()
+                .withDefaultIngress(KafkaProxyNetworkPolicySpec.DefaultIngress.DENYALL)
+                .withDefaultEgress(KafkaProxyNetworkPolicySpec.DefaultEgress.DENYALL)
+                .withNewKafkaProxy()
+                .withNewProxyRef().withName(proxyName).endProxyRef()
+                .withAllowEgressToClusterDns(false)
+                .withAllowIngressForMetrics(List.of())
+                .endKafkaProxy()
+                .withKafkaProxyIngresses(List.of())
+                .withKafkaServices(List.of())
+                .withKafkaProtocolFilters(List.of())
+                .addNewKafkaProxyIngress()
+                .withNewIngressRef().withName(ingressName).endIngressRef()
+                .withAllowIngressFrom(List.of(
+                        new NetworkPolicyPeerBuilder().withNewIpBlock().withCidr("203.0.113.0/24").endIpBlock().build(),
+                        new NetworkPolicyPeerBuilder().withNewIpBlock().withCidr("198.51.100.10/32").endIpBlock().build()))
+                .endKafkaProxyIngress()
+                .endSpec()
+                .build());
+
+        // Then - the pod-level policy admits only the OpenShift Ingress Router
+        AWAIT.alias("declared openShiftRoute policy").untilAsserted(() -> assertPolicyOwnedBy(proxy,
+                "kafkaproxyingress-ingress." + ingressName, "user-specified", "KafkaProxyIngress", ingressName, generated -> {
+                    assertThat(generated.getSpec().getIngress()).singleElement().satisfies(rule -> {
+                        assertThat(rule.getFrom()).singleElement().satisfies(peer -> {
+                            assertThat(peer.getNamespaceSelector().getMatchLabels())
+                                    .containsEntry("network.openshift.io/policy-group", "ingress");
+                            assertThat(peer.getIpBlock()).isNull();
+                        });
+                        assertThat(rule.getPorts()).isNotEmpty()
+                                .allSatisfy(port -> assertThat(port.getProtocol()).isEqualTo("TCP"));
+                    });
+                }));
+
+        // And the declared client CIDRs are written to every Route's ip_whitelist annotation
+        String expectedWhitelist = "198.51.100.10/32 203.0.113.0/24";
+        AWAIT.alias("Route ip_whitelist annotation").untilAsserted(() -> {
+            Route route = clusterUser.get(Route.class, clusterName + "-bootstrap");
+            assertThat(route).isNotNull();
+            assertThat(route.getMetadata().getAnnotations())
+                    .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, expectedWhitelist);
+        });
     }
 
     private record CreatedResources(KafkaProxy proxy, VirtualKafkaCluster cluster, KafkaService service, KafkaProxyIngress ingress,

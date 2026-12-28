@@ -37,11 +37,8 @@ public sealed interface IngressPolicyTarget extends PolicyTarget<KafkaProxyIngre
      *
      * @param kafkaProxyNetworkPolicy the policy containing the entry
      * @param ports the ports exposed by the ingress, computed by the operator
-     * @return the rules, or empty if generation for this mechanism is not implemented yet
+     * @return the rules; an empty list denies ingress
      */
-    default Optional<List<NetworkPolicyIngressRule>> ingressRules(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy,
-                                                                  List<Integer> ports) {
-        // TODO(pr-5): implement generation for openShiftRoute.
-        return Optional.empty();
-    }
+    Optional<List<NetworkPolicyIngressRule>> ingressRules(KafkaProxyNetworkPolicy kafkaProxyNetworkPolicy,
+                                                          List<Integer> ports);
 }

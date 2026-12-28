@@ -21,6 +21,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeer;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPeerBuilder;
+import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.openshift.api.model.Route;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.api.reconciler.ErrorStatusUpdateControl;
 import io.javaoperatorsdk.operator.api.reconciler.UpdateControl;
@@ -493,6 +495,82 @@ class KafkaProxyNetworkPolicyReconcilerTest {
                         "A KafkaProxyNetworkPolicy targeting a KafkaProxyIngress with spec.openShiftRoute can only have rules using ipBlock.");
     }
 
+    @Test
+    void shouldAcceptIpBlockRulesOnOpenShiftRouteIngress() {
+        // Given
+        KafkaProxyIngress ingress = routeIngress("route-ingress", PROXY_NAME);
+        KafkaProxyNetworkPolicy policy = policyWithIngress("policy", PROXY_NAME, "route-ingress", List.of(ipBlock("203.0.113.0/24")));
+        ContextStub context = context().proxy(proxy(PROXY_NAME)).declaredIngresses(ingress).allProxyIngresses(ingress);
+
+        // When
+        KafkaProxyNetworkPolicyStatus status = reconcileStatus(policy, context.build());
+
+        // Then
+        conditions(status).singleOfType(Condition.Type.Accepted).isAcceptedTrue();
+        ConditionListAssert.assertThat(status.getKafkaProxyIngresses().get(0).getConditions())
+                .singleOfType(Condition.Type.Accepted)
+                .isAcceptedTrue();
+    }
+
+    @Test
+    void shouldRejectOpenShiftRouteIngressWhenTheRouteApiIsNotSupported() {
+        // Given
+        KafkaProxyIngress ingress = routeIngress("route-ingress", PROXY_NAME);
+        KafkaProxyNetworkPolicy policy = policyWithIngress("policy", PROXY_NAME, "route-ingress", List.of(ipBlock("203.0.113.0/24")));
+        ContextStub context = context().proxy(proxy(PROXY_NAME)).declaredIngresses(ingress).allProxyIngresses(ingress)
+                .supportsOpenShiftRoutes(false);
+
+        // When
+        KafkaProxyNetworkPolicyStatus status = reconcileStatus(policy, context.build());
+
+        // Then
+        conditions(status).singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INVALID,
+                        "The Kubernetes API server does not support the OpenShift Route API, so a KafkaProxyNetworkPolicy cannot target the spec.openShiftRoute KafkaProxyIngress 'route-ingress'.");
+        ConditionListAssert.assertThat(status.getKafkaProxyIngresses().get(0).getConditions())
+                .singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INVALID,
+                        "The Kubernetes API server does not support the OpenShift Route API, so a KafkaProxyNetworkPolicy cannot target the spec.openShiftRoute KafkaProxyIngress 'route-ingress'.");
+    }
+
+    @Test
+    void shouldRejectIpBlockExceptOnOpenShiftRouteIngress() {
+        // Given
+        KafkaProxyIngress ingress = routeIngress("route-ingress", PROXY_NAME);
+        NetworkPolicyPeer withExcept = new NetworkPolicyPeerBuilder()
+                .withNewIpBlock()
+                .withCidr("203.0.113.0/24")
+                .withExcept(List.of("203.0.113.128/25"))
+                .endIpBlock()
+                .build();
+        KafkaProxyNetworkPolicy policy = policyWithIngress("policy", PROXY_NAME, "route-ingress", List.of(withExcept));
+        ContextStub context = context().proxy(proxy(PROXY_NAME)).declaredIngresses(ingress).allProxyIngresses(ingress);
+
+        // When
+        KafkaProxyNetworkPolicyStatus status = reconcileStatus(policy, context.build());
+
+        // Then
+        conditions(status).singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INVALID,
+                        "A KafkaProxyNetworkPolicy targeting a KafkaProxyIngress with spec.openShiftRoute cannot use ipBlock.except.");
+    }
+
+    @Test
+    void shouldRejectInvalidCidrOnOpenShiftRouteIngress() {
+        // Given
+        KafkaProxyIngress ingress = routeIngress("route-ingress", PROXY_NAME);
+        KafkaProxyNetworkPolicy policy = policyWithIngress("policy", PROXY_NAME, "route-ingress", List.of(ipBlock("not-a-cidr")));
+        ContextStub context = context().proxy(proxy(PROXY_NAME)).declaredIngresses(ingress).allProxyIngresses(ingress);
+
+        // When
+        KafkaProxyNetworkPolicyStatus status = reconcileStatus(policy, context.build());
+
+        // Then
+        conditions(status).singleOfType(Condition.Type.Accepted)
+                .isAcceptedFalse(Condition.REASON_INVALID,
+                        "The KafkaProxyNetworkPolicy contains an invalid CIDR 'not-a-cidr' for the spec.openShiftRoute KafkaProxyIngress 'route-ingress'.");
+    }
+
     private KafkaProxyNetworkPolicyStatus reconcileStatus(KafkaProxyNetworkPolicy policy, Context<KafkaProxyNetworkPolicy> context) {
         UpdateControl<KafkaProxyNetworkPolicy> update = reconciler.reconcile(policy, context);
         assertThat(update.getResource()).isPresent();
@@ -697,9 +775,15 @@ class KafkaProxyNetworkPolicyReconcilerTest {
         private List<KafkaProtocolFilter> allProxyFilters = List.of();
         private List<VirtualKafkaCluster> clusters = List.of();
         private List<KafkaProxyNetworkPolicy> policies = List.of();
+        private boolean supportsOpenShiftRoutes = true;
 
         ContextStub proxy(KafkaProxy proxy) {
             this.proxy = Optional.of(proxy);
+            return this;
+        }
+
+        ContextStub supportsOpenShiftRoutes(boolean supported) {
+            this.supportsOpenShiftRoutes = supported;
             return this;
         }
 
@@ -746,6 +830,9 @@ class KafkaProxyNetworkPolicyReconcilerTest {
         @SuppressWarnings("unchecked")
         Context<KafkaProxyNetworkPolicy> build() {
             Context<KafkaProxyNetworkPolicy> context = mock(Context.class);
+            KubernetesClient client = mock(KubernetesClient.class);
+            when(client.supports(Route.class)).thenReturn(supportsOpenShiftRoutes);
+            when(context.getClient()).thenReturn(client);
             when(context.getSecondaryResource(KafkaProxy.class, PROXY_EVENT_SOURCE_NAME)).thenReturn(proxy);
             when(context.getSecondaryResourcesAsStream(KafkaProxyIngress.class, INGRESS_EVENT_SOURCE_NAME))
                     .thenAnswer(invocation -> declaredIngresses.stream());

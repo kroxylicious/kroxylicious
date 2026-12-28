@@ -7,6 +7,7 @@ package io.kroxylicious.kubernetes.operator.reconciler.kafkaproxy;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import io.fabric8.openshift.api.model.Route;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
@@ -17,8 +18,12 @@ import io.javaoperatorsdk.operator.processing.dependent.kubernetes.KubernetesDep
 import io.javaoperatorsdk.operator.processing.event.NoEventSourceForClassException;
 
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
-import io.kroxylicious.kubernetes.operator.model.networking.ProxyNetworkingModel;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
+import io.kroxylicious.kubernetes.operator.model.networking.ClusterIngressNetworkingModel;
+import io.kroxylicious.kubernetes.operator.networkpolicy.OpenShiftRouteIngressPolicyTarget;
 import io.kroxylicious.kubernetes.operator.resolver.ClusterResolutionResult;
+
+import edu.umd.cs.findbugs.annotations.Nullable;
 
 import static io.kroxylicious.kubernetes.operator.ResourcesUtil.toByNameMap;
 
@@ -43,6 +48,7 @@ public class ClusterRouteDependentResource
                                                Context<KafkaProxy> context) {
         KafkaProxyContext kafkaProxyContext = KafkaProxyContext.proxyContext(context);
         var model = kafkaProxyContext.model();
+        KafkaProxyNetworkPolicy policy = kafkaProxyContext.policy();
         var clusterNetworkingModels = model.clustersWithValidNetworking().stream()
                 .map(ClusterResolutionResult::cluster)
                 .filter(cluster -> !kafkaProxyContext.isBroken(cluster))
@@ -50,9 +56,22 @@ public class ClusterRouteDependentResource
                 .toList();
 
         var routeStream = clusterNetworkingModels.stream()
-                .flatMap(ProxyNetworkingModel.ClusterNetworkingModel::routes);
+                .flatMap(cluster -> cluster.clusterIngressNetworkingModelResults().stream())
+                .flatMap(result -> routesWithIpWhitelist(result.clusterIngressNetworkingModel(), policy));
 
         return routeStream.collect(toByNameMap());
+    }
+
+    private static Stream<Route> routesWithIpWhitelist(ClusterIngressNetworkingModel ingressModel,
+                                                       @Nullable KafkaProxyNetworkPolicy policy) {
+        return ingressModel.routes().map(routeBuilder -> {
+            Route route = routeBuilder.build();
+            // When a KafkaProxyNetworkPolicy declares rules for this openShiftRoute ingress the
+            // operator owns the ip_whitelist annotation; otherwise any annotation supplied via
+            // spec.infrastructure.annotations is left untouched.
+            OpenShiftRouteIngressPolicyTarget.applyIpWhitelist(route, policy, ingressModel.ingress());
+            return route;
+        });
     }
 
     @Override
