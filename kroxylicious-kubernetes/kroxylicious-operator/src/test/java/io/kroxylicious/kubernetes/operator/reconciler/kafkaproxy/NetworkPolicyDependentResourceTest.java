@@ -40,6 +40,7 @@ import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressBuilder;
+import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngressSpecBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicyBuilder;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicySpec;
@@ -55,6 +56,7 @@ import io.kroxylicious.kubernetes.operator.model.ProxyModel;
 import io.kroxylicious.kubernetes.operator.model.networking.ClusterIngressNetworkingModel;
 import io.kroxylicious.kubernetes.operator.model.networking.ProxyNetworkingModel;
 import io.kroxylicious.kubernetes.operator.networkpolicy.NetworkPolicyConstants;
+import io.kroxylicious.kubernetes.operator.networkpolicy.OpenShiftRouteIngressPolicyTarget;
 import io.kroxylicious.kubernetes.operator.reconciler.virtualkafkacluster.VirtualKafkaClusterReconciler;
 import io.kroxylicious.kubernetes.operator.resolver.ClusterResolutionResult;
 import io.kroxylicious.kubernetes.operator.resolver.ProxyResolutionResult;
@@ -504,6 +506,32 @@ class NetworkPolicyDependentResourceTest {
     }
 
     @Test
+    void shouldStillGenerateTheRouterPolicyWhenTheRouteAliasConflicts() {
+        // Given
+        when(client.supports(Route.class)).thenReturn(true);
+        KafkaProxyIngress ingress = openShiftRouteIngress("my-ingress", true,
+                Map.of(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, "198.51.100.0/24"));
+        ClusterResolutionResult cluster = resolvedCluster(virtualKafkaCluster("cluster-a"), kafkaService("my-service"), List.of());
+        KafkaProxyNetworkPolicy policy = policyWithIngressEntry(ingress, List.of(new NetworkPolicyPeerBuilder()
+                .withNewIpBlock().withCidr("203.0.113.0/24").endIpBlock()
+                .build()));
+        initContext(KpnpAbsencePolicy.NO_NP, policy, modelWith(List.of(cluster), List.of(ingressModel(ingress, 9291))));
+
+        // When
+        Map<String, NetworkPolicy> desired = dependentResource.desiredResources(proxy, context);
+
+        // Then - the KPNP remains authoritative for the Route, and the pod-level policy still
+        // admits only the Router; the conflict is reported in status, not by withholding the NP
+        NetworkPolicy generated = desired.get("kafkaproxyingress-ingress.my-ingress");
+        assertThat(generated).isNotNull();
+        assertThat(generated.getMetadata().getLabels())
+                .containsEntry(NetworkPolicyConstants.POLICY_ORIGIN_LABEL, "user-specified");
+        assertThat(generated.getSpec().getIngress()).singleElement().satisfies(rule -> assertThat(rule.getFrom())
+                .singleElement().satisfies(peer -> assertThat(peer.getNamespaceSelector().getMatchLabels())
+                        .containsEntry("network.openshift.io/policy-group", "ingress")));
+    }
+
+    @Test
     void shouldDenyIngressForAnEmptyOpenShiftRouteEntry() {
         // Given
         when(client.supports(Route.class)).thenReturn(true);
@@ -852,12 +880,19 @@ class NetworkPolicyDependentResourceTest {
     }
 
     private static KafkaProxyIngress openShiftRouteIngress(String name, boolean resolvedRefs) {
+        return openShiftRouteIngress(name, resolvedRefs, Map.of());
+    }
+
+    private static KafkaProxyIngress openShiftRouteIngress(String name, boolean resolvedRefs, Map<String, String> infrastructureAnnotations) {
+        KafkaProxyIngressSpecBuilder specBuilder = new KafkaProxyIngressSpecBuilder()
+                .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
+                .withNewOpenShiftRoute().endOpenShiftRoute();
+        if (!infrastructureAnnotations.isEmpty()) {
+            specBuilder.withNewInfrastructure().withAnnotations(infrastructureAnnotations).endInfrastructure();
+        }
         KafkaProxyIngressBuilder builder = new KafkaProxyIngressBuilder()
                 .withNewMetadata().withName(name).withUid(name + "-uid").withNamespace(NAMESPACE).withGeneration(1L).endMetadata()
-                .withNewSpec()
-                .withNewProxyRef().withName(PROXY_NAME).endProxyRef()
-                .withNewOpenShiftRoute().endOpenShiftRoute()
-                .endSpec();
+                .withSpec(specBuilder.build());
         List<Condition> conditions = new ArrayList<>();
         if (resolvedRefs) {
             conditions.add(new ConditionBuilder()

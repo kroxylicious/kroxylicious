@@ -12,6 +12,7 @@ metadata:
       :[{\"clusterName\":\"one\",\"ingressName\":\"myopenshiftroute\",\"bootstrapServers\"\
       :\"one-bootstrap.$(unresolvedRouteHost):443\"}]}"
     haproxy.router.openshift.io/ip_whitelist: "198.51.100.10/32 203.0.113.0/24"
+    haproxy.router.openshift.io/ip_allowlist: "198.51.100.10/32 203.0.113.0/24"
   labels:
     app.kubernetes.io/managed-by: "kroxylicious-operator"
     app.kubernetes.io/name: "kroxylicious"

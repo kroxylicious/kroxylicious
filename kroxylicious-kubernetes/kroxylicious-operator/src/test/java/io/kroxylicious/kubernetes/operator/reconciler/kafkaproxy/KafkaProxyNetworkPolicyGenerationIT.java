@@ -355,13 +355,14 @@ class KafkaProxyNetworkPolicyGenerationIT {
                     });
                 }));
 
-        // And the declared client CIDRs are written to every Route's ip_whitelist annotation
-        String expectedWhitelist = "198.51.100.10/32 203.0.113.0/24";
-        AWAIT.alias("Route ip_whitelist annotation").untilAsserted(() -> {
+        // And the declared client CIDRs are written to both Route allowlist aliases
+        String expectedAllowlist = "198.51.100.10/32 203.0.113.0/24";
+        AWAIT.alias("Route allowlist annotations").untilAsserted(() -> {
             Route route = clusterUser.get(Route.class, clusterName + "-bootstrap");
             assertThat(route).isNotNull();
             assertThat(route.getMetadata().getAnnotations())
-                    .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, expectedWhitelist);
+                    .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_WHITELIST_ANNOTATION, expectedAllowlist)
+                    .containsEntry(OpenShiftRouteIngressPolicyTarget.IP_ALLOWLIST_ANNOTATION, expectedAllowlist);
         });
     }
 

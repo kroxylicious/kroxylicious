@@ -19,6 +19,7 @@ import io.javaoperatorsdk.operator.processing.event.NoEventSourceForClassExcepti
 
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
+import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.model.networking.ClusterIngressNetworkingModel;
 import io.kroxylicious.kubernetes.operator.networkpolicy.OpenShiftRouteIngressPolicyTarget;
 import io.kroxylicious.kubernetes.operator.resolver.ClusterResolutionResult;
@@ -49,6 +50,7 @@ public class ClusterRouteDependentResource
         KafkaProxyContext kafkaProxyContext = KafkaProxyContext.proxyContext(context);
         var model = kafkaProxyContext.model();
         KafkaProxyNetworkPolicy policy = kafkaProxyContext.policy();
+        KpnpAbsencePolicy kpnpAbsent = kafkaProxyContext.kpnpAbsent();
         var clusterNetworkingModels = model.clustersWithValidNetworking().stream()
                 .map(ClusterResolutionResult::cluster)
                 .filter(cluster -> !kafkaProxyContext.isBroken(cluster))
@@ -57,19 +59,20 @@ public class ClusterRouteDependentResource
 
         var routeStream = clusterNetworkingModels.stream()
                 .flatMap(cluster -> cluster.clusterIngressNetworkingModelResults().stream())
-                .flatMap(result -> routesWithIpWhitelist(result.clusterIngressNetworkingModel(), policy));
+                .flatMap(result -> routesWithIpAllowlist(result.clusterIngressNetworkingModel(), policy, kpnpAbsent));
 
         return routeStream.collect(toByNameMap());
     }
 
-    private static Stream<Route> routesWithIpWhitelist(ClusterIngressNetworkingModel ingressModel,
-                                                       @Nullable KafkaProxyNetworkPolicy policy) {
+    private static Stream<Route> routesWithIpAllowlist(ClusterIngressNetworkingModel ingressModel,
+                                                       @Nullable KafkaProxyNetworkPolicy policy,
+                                                       KpnpAbsencePolicy kpnpAbsent) {
         return ingressModel.routes().map(routeBuilder -> {
             Route route = routeBuilder.build();
-            // When a KafkaProxyNetworkPolicy declares rules for this openShiftRoute ingress the
-            // operator owns the ip_whitelist annotation; otherwise any annotation supplied via
-            // spec.infrastructure.annotations is left untouched.
-            OpenShiftRouteIngressPolicyTarget.applyIpWhitelist(route, policy, ingressModel.ingress());
+            // The KPNP (or KROXYLICIOUS_KPNP_ABSENT when there is none) is the source of truth for
+            // both Route allowlist aliases. For allow-all/no-np the operator writes neither, so
+            // any annotation supplied via spec.infrastructure.annotations is left untouched.
+            OpenShiftRouteIngressPolicyTarget.applyIpAllowlist(route, policy, kpnpAbsent, ingressModel.ingress());
             return route;
         });
     }
