@@ -23,6 +23,7 @@ import io.kroxylicious.kubernetes.api.common.Condition;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyIngress;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicy;
 import io.kroxylicious.kubernetes.api.v1alpha1.KafkaProxyNetworkPolicySpec;
+import io.kroxylicious.kubernetes.api.v1alpha1.kafkaproxyingressspec.Infrastructure;
 import io.kroxylicious.kubernetes.operator.KpnpAbsencePolicy;
 import io.kroxylicious.kubernetes.operator.ResourcesUtil;
 
@@ -350,7 +351,7 @@ public record OpenShiftRouteIngressPolicyTarget(KafkaProxyIngress ingress, boole
     private static Map<String, String> userAnnotations(KafkaProxyIngress ingress) {
         return Optional.ofNullable(ingress.getSpec())
                 .map(spec -> spec.getInfrastructure())
-                .map(infrastructure -> infrastructure.getAnnotations())
+                .map(Infrastructure::getAnnotations)
                 .orElse(Map.of());
     }
 }
