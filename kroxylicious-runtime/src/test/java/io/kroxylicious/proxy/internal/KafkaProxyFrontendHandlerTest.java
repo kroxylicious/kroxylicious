@@ -74,6 +74,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -676,6 +677,24 @@ class KafkaProxyFrontendHandlerTest {
                 assertThat(responseData.errorCode()).isEqualTo(Errors.INVALID_REQUEST.code());
             });
         });
+    }
+
+    @Test
+    void writeInvokesOnBeforeClientResponseThenForwardsWriteThenOnClientResponseWritten() {
+        // Given
+        var ccsm = mock(ClientConnectionStateMachine.class);
+        var handler = handler(new DelegatingDecodePredicate(), ccsm);
+        inboundChannel.pipeline().addLast(handler);
+        var msg = new Object();
+
+        // When
+        inboundChannel.writeOutbound(msg);
+
+        // Then
+        var order = inOrder(ccsm);
+        order.verify(ccsm).onBeforeClientResponse(msg);
+        order.verify(ccsm).onClientResponseWritten();
+        assertThat(inboundChannel.<Object> readOutbound()).isSameAs(msg);
     }
 
     private static DecodedRequestFrame<ProduceRequestData> produceFrame(int correlationId, short acks) {

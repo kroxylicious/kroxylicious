@@ -948,6 +948,47 @@ class FilterHandlerTest extends FilterHarness {
     }
 
     @Test
+    void closeWithoutResponseForClientRequestDecrementsInFlightCount() {
+        // Given: a client request already counted as in-flight, and a filter (like EagerMetadataLearner)
+        // that closes the connection without sending a response frame back to the client
+        ApiVersionsRequestFilter filter = (apiVersion, header, request, context) -> context.requestFilterResultBuilder()
+                .withCloseConnection()
+                .completed();
+        buildChannel(filter);
+        var request = new DecodedRequestFrame<>((short) 3, 1, false, new RequestHeaderData(), new ApiVersionsRequestData());
+        clientConnectionStateMachine.onClientRequest(request);
+
+        // When
+        writeRequest(request);
+        runAllPendingTasks();
+        var closedFuture = clientConnectionStateMachine.drain(Duration.ofSeconds(30));
+        runAllPendingTasks();
+
+        // Then: the in-flight count dropped to zero, so the drain completes immediately
+        assertThat(closedFuture).isCompleted();
+    }
+
+    @Test
+    void dropClientRequestDecrementsInFlightCount() {
+        // Given: a client request already counted as in-flight, and a filter that drops it
+        ApiVersionsRequestFilter filter = (apiVersion, header, request, context) -> context.requestFilterResultBuilder()
+                .drop()
+                .completed();
+        buildChannel(filter);
+        var request = new DecodedRequestFrame<>((short) 3, 1, false, new RequestHeaderData(), new ApiVersionsRequestData());
+        clientConnectionStateMachine.onClientRequest(request);
+
+        // When
+        writeRequest(request);
+        runAllPendingTasks();
+        var closedFuture = clientConnectionStateMachine.drain(Duration.ofSeconds(30));
+        runAllPendingTasks();
+
+        // Then: the in-flight count dropped to zero, so the drain completes immediately
+        assertThat(closedFuture).isCompleted();
+    }
+
+    @Test
     void testForwardResponse() {
         ApiVersionsResponseFilter filter = (apiVersion, header, response, context) -> context.forwardResponse(header, response);
         buildChannel(filter);
