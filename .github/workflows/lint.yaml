@@ -49,6 +49,9 @@ jobs:
           bash -n scripts/stage-docs.sh scripts/update-latest-docs-release.sh scripts/update-latest-docs-release-test.sh
           shellcheck scripts/stage-docs.sh scripts/update-latest-docs-release.sh scripts/update-latest-docs-release-test.sh
           ./scripts/update-latest-docs-release-test.sh
+          bash -n scripts/release-branches-test.sh
+          shellcheck scripts/release-branches-test.sh
+          ./scripts/release-branches-test.sh
       - name: Setup Java
         uses: $/.github/actions/common/setup-java
       - name: 'Cache Maven packages'

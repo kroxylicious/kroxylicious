@@ -13,8 +13,9 @@ SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 set +u
 
 REPOSITORY="origin"
+PUSH=true
 
-while getopts ":t:n:b:r:h" opt; do
+while getopts ":Pt:n:b:r:h" opt; do
   case $opt in
     t) RELEASE_TAG="${OPTARG}"
     ;;
@@ -24,13 +25,16 @@ while getopts ":t:n:b:r:h" opt; do
     ;;
     r) REPOSITORY="${OPTARG}"
     ;;
+    P) PUSH=false
+    ;;
     h)
       1>&2 cat << EOF
-usage: $0 -t release-tag -n dev-version -b branch-name [-r repository] [-h]
+usage: $0 -t release-tag -n dev-version -b branch-name [-r repository] [-P] [-h]
  -t release tag to branch from, e.g. v0.25.0
  -n next development version, e.g. 0.25.1-SNAPSHOT
  -b release branch name to create, e.g. release/v0.25
  -r remote name (defaults to 'origin')
+ -P create the branch locally without pushing
  -h this help message
 EOF
       exit 1
@@ -85,5 +89,7 @@ echo "Setting development version to ${DEV_VERSION}"
 
 git commit --message "ci(release): open ${BRANCH_NAME} for development at ${DEV_VERSION}" --signoff
 
-echo "Pushing ${BRANCH_NAME} to ${REPOSITORY}"
-git push "${REPOSITORY}" "${BRANCH_NAME}"
+if [[ "${PUSH}" == "true" ]]; then
+    echo "Pushing ${BRANCH_NAME} to ${REPOSITORY}"
+    git push "${REPOSITORY}" "${BRANCH_NAME}"
+fi
