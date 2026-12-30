@@ -1,0 +1,4 @@
+title: "test(ciphertrust): support separate admin and least-privilege credentials in CipherTrust test facade"
+type: changed
+issues:
+  - 4289
