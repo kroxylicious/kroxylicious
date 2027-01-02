@@ -36,7 +36,7 @@ import static io.kroxylicious.systemtests.k8s.KubeClusterResource.kubeClient;
 public class LowkeyVault implements AzureKmsClient {
     private static final Logger LOGGER = LoggerFactory.getLogger(LowkeyVault.class);
     private static final String LOWKEY_VAULT_DEFAULT_NAMESPACE = "lowkey-vault";
-    private static final String IMAGE_NAME = "nagyesta/lowkey-vault:7.4.38-ubi10-minimal@sha256:5481360c1092a7eba0802472de67965428c1c8585bed9fe0ffdc030dc2966ceb";
+    private static final String IMAGE_NAME = "nagyesta/lowkey-vault:8.0.0-ubi10-minimal@sha256:7b49248a97f946b1012335af2672fbb8a778b713af88273c6e99b2662f6c277c";
     @VisibleForTesting
     static final String LOWKEY_VAULT_IMAGE = Constants.DOCKER_REGISTRY_GCR_MIRROR + "/" + IMAGE_NAME;
     private final String deploymentNamespace;
