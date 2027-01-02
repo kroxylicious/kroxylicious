@@ -66,7 +66,7 @@ jobs:
       - name: Setup node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       - name: Renovate
-        uses: renovatebot/github-action@cd01a7e29b5091242878d716318b19d554f7ee30
+        uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a
         with:
           configurationFile: .github/renovate.json
           token: ${{ env.EFFECTIVE_TOKEN }}
