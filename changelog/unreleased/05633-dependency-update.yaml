@@ -1,0 +1,4 @@
+title: "build(deps): bump org.xerial.snappy:snappy-java from 1.1.10.12 to 1.1.10.13"
+type: build
+merge_requests:
+  - 5633
