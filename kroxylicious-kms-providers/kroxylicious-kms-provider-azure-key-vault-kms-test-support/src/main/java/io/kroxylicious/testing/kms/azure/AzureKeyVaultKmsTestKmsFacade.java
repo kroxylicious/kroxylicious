@@ -100,7 +100,7 @@ public class AzureKeyVaultKmsTestKmsFacade extends AbstractAzureKeyVaultKmsTestK
 
     @VisibleForTesting
     static LowkeyVaultContainer createLowKeyContainer() {
-        String image = "nagyesta/lowkey-vault:7.4.38-ubi10-minimal@sha256:5481360c1092a7eba0802472de67965428c1c8585bed9fe0ffdc030dc2966ceb";
+        String image = "nagyesta/lowkey-vault:8.0.0-ubi10-minimal@sha256:7b49248a97f946b1012335af2672fbb8a778b713af88273c6e99b2662f6c277c";
         final DockerImageName imageName = DockerImageName.parse("mirror.gcr.io/" + image)
                 .asCompatibleSubstituteFor(DockerImageName.parse(image.substring(0, image.indexOf("@"))));
         final LowkeyVaultContainer lowkeyVaultContainer = lowkeyVault(imageName)
