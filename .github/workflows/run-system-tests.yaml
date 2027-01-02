@@ -190,7 +190,7 @@ jobs:
           path: kroxylicious-systemtests/target/logs
 
       - name: Test Reporter
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13
         if: ${{ !cancelled() }}
         with:
           name: SystemTests-${{ matrix.tests }}-${{ inputs.kafkaClient }}
